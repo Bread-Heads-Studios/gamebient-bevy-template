@@ -29,8 +29,11 @@ jobs:
       !(startsWith(github.event.head_commit.message, 'Merge pull request #') ||
         contains(github.event.head_commit.message, ' (#'))
     runs-on: ubuntu-latest
-    # Cap a hung job; GitHub's default is 6 h of billed minutes.
-    timeout-minutes: 45
+    # Cap a hung job; GitHub's default is 6 h of billed minutes. 75, not 45:
+    # a cold-cache run builds the test graph three times (here, then twice
+    # more in the extreme-content scratch copy) and was cancelled at 45 on a
+    # new game's first run.
+    timeout-minutes: 75
     # Strict gate: deny plain rustc warnings here too (unused imports, etc.).
     # Scoped to this job; the wasm bundle is built (warning-tolerant) by
     # deploy.yml on pushes to main, which runs the replay gate in build_web.sh.
@@ -51,6 +54,13 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
+
+      # First, so a script error fails in seconds rather than after the
+      # build. In this job, not `rollout`, because `rollout` runs only in
+      # the template repo and a game's scripts and hooks need linting too.
+      # ubuntu-latest ships shellcheck.
+      - name: shellcheck
+        run: shellcheck tools/*.sh build_web.sh install.sh .claude/hooks/*.sh
 
       # Bevy's native build links against ALSA, libudev and the Linux
       # windowing stack (wayland/x11 features are enabled for non-wasm targets).
@@ -105,18 +115,31 @@ jobs:
       - name: Game size tests
         run: tools/test_game_size.sh
 
+      # Template repo only: the lint asserts the template's own
+      # assets/info.json and docs (no "marquee" / "bezel" keys, for one),
+      # so it fails in a game the day the game gets its own marquee and
+      # bezel. A game repo skips the step; it may also delete it and
+      # tools/test_aspect_docs.sh.
       - name: Stale-size lint
+        if: github.repository == 'Bread-Heads-Studios/gamebient-bevy-template'
         run: tools/test_aspect_docs.sh
 
   rollout:
     name: rollout-replay.sh
+    # Template repo only. The suite tests the rollout script against the
+    # template's own git history (part (e) needs two commits touching
+    # src/game/sim.rs), and a game made from the template starts with one
+    # commit, so there it can only fail. A game repo skips the job; it may
+    # also delete it.
+    #
     # A push to main that lands a PR already ran this job on the PR, so skip
     # it: merge commits start "Merge pull request #", squash commits end
     # "(#N)". A skipped job bills no runner minutes. Direct pushes still run.
     if: >-
-      github.event_name != 'push' ||
-      !(startsWith(github.event.head_commit.message, 'Merge pull request #') ||
-        contains(github.event.head_commit.message, ' (#'))
+      github.repository == 'Bread-Heads-Studios/gamebient-bevy-template' &&
+      (github.event_name != 'push' ||
+       !(startsWith(github.event.head_commit.message, 'Merge pull request #') ||
+         contains(github.event.head_commit.message, ' (#')))
     runs-on: ubuntu-latest
     # Cap a hung job; GitHub's default is 6 h of billed minutes.
     timeout-minutes: 45
@@ -141,9 +164,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: rollout
-
-      - name: shellcheck
-        run: shellcheck tools/*.sh build_web.sh install.sh .claude/hooks/*.sh
 
       # --no-game skips part (b), the only part that needs a sibling
       # games/cannonball-putt checkout — a separate private repo this

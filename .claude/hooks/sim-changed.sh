@@ -1,6 +1,6 @@
 #!/bin/bash
 # PostToolUse (Write|Edit): once per session, when a sim file changes, remind
-# Claude that the replay fixture may need regenerating. Never blocks.
+# Claude that the replay fixtures may need regenerating. Never blocks.
 input=$(cat)
 if command -v jq >/dev/null 2>&1; then
     path=$(jq -r '.tool_input.file_path // empty' <<<"$input")
@@ -19,5 +19,5 @@ esac
 marker="${TMPDIR:-/tmp}/gx-sim-changed-${session//[^A-Za-z0-9_-]/}"
 [ -e "$marker" ] && exit 0
 : >"$marker" 2>/dev/null
-msg="Sim code changed ($rel). If this can alter a run, regenerate the replay fixture: cargo run --features verify --bin verify -- --selftest --write tests/fixtures/selftest.gxr (cargo test says when it is stale). Checklist: .claude/rules/sim.md."
+msg="Sim code changed ($rel). If this can alter a run, regenerate both replay fixtures: cargo run --features verify --bin verify -- --selftest --write tests/fixtures/selftest.gxr (cargo test says when it is stale), then tools/build_verify.sh and node tools/verify_fixture.mjs --record tests/fixtures/selftest-wasm.gxr (the deploy build's gate; cargo test cannot re-simulate it). Checklist: .claude/rules/sim.md."
 printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' "$msg"

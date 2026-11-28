@@ -4,8 +4,11 @@
 
 use bevy::prelude::*;
 use gamebient_game::game::content::model::{LevelFile, PlacedThing};
+use gamebient_game::game::replay::recorder::ReplayRecorder;
+use gamebient_game::game::replay::{Replay, verify};
 use gamebient_game::game::rule_table::{COUNTERS, STAGE};
 use gamebient_game::game::scenario::{Buttons, FLOOR_TOP, START, Scenario};
+use gamebient_game::game::states::GameState;
 
 #[test]
 fn the_stage_is_the_player_at_its_start_and_no_floor() {
@@ -119,4 +122,56 @@ fn sounds_are_logged_and_heard_by_name() {
     assert!(s.heard("confirm"));
     assert!(!s.heard("pause"));
     assert!(!s.sounds().is_empty());
+}
+
+/// Ends the run and returns its sealed replay.
+fn seal(s: &mut Scenario) -> Replay {
+    s.app
+        .world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::GameOver);
+    s.app.update();
+    s.app
+        .world()
+        .resource::<ReplayRecorder>()
+        .last_run()
+        .cloned()
+        .expect("run sealed on OnExit(Playing)")
+}
+
+/// The shape for any test that hands a recording to `verify` or
+/// `verify_bytes`: record it on the built-in level
+/// (`Scenario::default_level`, `LevelSource::Test`), never on a
+/// `Scenario::new` or `Scenario::with_level` stage. `verify` re-simulates a
+/// replay on the level its content hash names, and a stage's replay names
+/// `content/` (whatever `content/level.json` and `content/rules.json` hold),
+/// not the stage it was played on, so it verifies only while `content/`
+/// happens to play the same as the stage: a level or rules edit fails it,
+/// and so does `tools/test_extreme_content.sh` in CI. A built-in level
+/// recording names the test level and carries its own start values, so it
+/// verifies whatever `content/` holds. See "Tests that verify a recording"
+/// in `docs/replay-verification.md`.
+#[test]
+fn a_run_recorded_on_the_built_in_level_verifies() {
+    let mut s = Scenario::default_level();
+    s.seed(21).start();
+    s.hold(Buttons::RIGHT, 40);
+    s.press(Buttons::A);
+    s.hold(Buttons::LEFT, 40);
+    let replay = seal(&mut s);
+    assert!(
+        replay.runs.len() >= 2,
+        "the run varies its input, so the verdict rests on something"
+    );
+    let v = verify(&replay);
+    assert!(
+        v.matches,
+        "{v:?} vs claimed score {} checksum {}",
+        replay.score, replay.checksum
+    );
+    assert_eq!(v.ticks, replay.ticks);
+    assert!(
+        !v.is_default_content,
+        "the built-in level is never a release's default content: {v:?}"
+    );
 }

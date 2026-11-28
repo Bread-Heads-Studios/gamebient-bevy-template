@@ -85,6 +85,10 @@ checked for validity only (`the_content_level_file_is_valid`,
 from `replay::build_builtin_app()` (or call `replay::use_builtin_content` on
 a verify app), and change a value with `tunables::index::bumped_in_range`,
 which stays inside the tunable's range even when the value is at its end.
+A test that hands a recording to `verify` records it on
+`Scenario::default_level()`, never on a `Scenario::new()` stage, whose
+replay names `content/` although it was played on the stage
+(`docs/replay-verification.md`, "Tests that verify a recording").
 
 `tools/test_extreme_content.sh` (run in CI) proves the rule: it copies the
 repo to a scratch folder, saves every tunable at its max and then at its min
@@ -92,6 +96,9 @@ repo to a scratch folder, saves every tunable at its max and then at its min
 follows the game's own tunables), moves one Thing and removes one, and runs
 `cargo test --all-targets --all-features` there, in its own target dir
 (`target/extreme-content`). Run it after adding a test that plays the game.
+A level with no kind placed twice (a generated level that holds the player
+alone) has nothing safe to remove: the script still moves the first Thing
+and runs both ends, and its last line says `NOT RUN: removing a Thing`.
 
 ## What the replay hashes
 

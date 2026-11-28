@@ -18,3 +18,8 @@ Loaded when you write a test, a gate script or a skill. The rule is
 - Assert a distinctive token, not one a path or another word can satisfy.
 - Prefer deriving the covered set (walk the directory) over a hand list;
   if you keep a list, say why.
+
+For a test that hands a recording to `verify` / `verify_bytes`: record it on
+`Scenario::default_level()` (`LevelSource::Test`), never on a
+`Scenario::new()` stage (`docs/replay-verification.md`, "Tests that verify
+a recording").

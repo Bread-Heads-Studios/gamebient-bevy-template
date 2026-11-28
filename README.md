@@ -121,7 +121,8 @@ headlessly to confirm the score before it becomes a leaderboard entry.
 ```bash
 cargo test --all-features                                   # codec, selftest, fixture
 cargo run --features verify --bin verify -- --selftest --write tests/fixtures/selftest.gxr   # regenerate after a sim change
-tools/build_verify.sh && node tools/verify_fixture.mjs tests/fixtures/selftest.gxr
+tools/build_verify.sh && node tools/verify_fixture.mjs --record tests/fixtures/selftest-wasm.gxr   # and the deploy gate's fixture
+node tools/verify_fixture.mjs tests/fixtures/selftest-wasm.gxr                              # must print "matches":true
 ```
 
 See [docs/replay-verification.md](docs/replay-verification.md) for the format,
