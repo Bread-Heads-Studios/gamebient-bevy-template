@@ -24,30 +24,41 @@ side, so both plates are drawn smaller (title capped at 72 px). The plates
 never cover gameplay. The skill's job is to get a
 game to that point, verify it, and turn the result plus a code read into
 `docs/video-notes.md` for whoever edits the video. The recorder lives in the
-template (`libs/gamebient-bevy-template/src/game/record/`, design specs
-`docs/superpowers/specs/2026-09-09-recording-harness-design.md` and
-`docs/superpowers/specs/2026-09-10-recording-audio-vertical-reel-design.md`). The
-skill's canonical home is the template's `.claude/skills/`, symlinked from
-the workspace root.
+template (`src/game/record/`, `tools/record.sh`, `tools/cut_clips.py`; design
+specs `docs/superpowers/specs/2026-09-09-recording-harness-design.md` and
+`docs/superpowers/specs/2026-09-10-recording-audio-vertical-reel-design.md`),
+and a game made from the template has it from the start. The skill's
+canonical home is the template's `.claude/skills/`, symlinked from the
+workspace root; copies in game repos are only copies.
+
+`GX_MUTE=1` (which the workspace sets for every command) silences the
+speakers, not the footage: the recorder captures the mix at full volume.
+Leave it set.
 
 Supporting files: [notes-template.md](references/notes-template.md) (the
 section skeleton), [irregular-games.md](references/irregular-games.md)
-(games whose layout differs from the template),
-[catalog-2026-09-09.md](references/catalog-2026-09-09.md) (per-game beats
-already researched for the 16 published games; a starting corpus, verify
-against the code before reuse).
+(games whose layout differs from the template). A game recorded before has
+its earlier research in its own `docs/video-notes.md`; start from that, and
+verify it against the code before reuse.
 
 ## Process
 
 1. **Roll out if missing.** `grep -q '^record = ' games/<g>/Cargo.toml` or
-   run `libs/gamebient-bevy-template/tools/rollout-record.sh games/<g>`.
-   Read every `HAND EDIT` line it prints and fix them (see
+   run `tools/rollout-record.sh games/<g>` from a template checkout that is
+   at `origin/main` (the primary checkout may be parked on an old branch).
+   The same script re-copies the recorder into a game that has an older
+   one. Read every `HAND EDIT` line it prints and fix them (see
    irregular-games.md). Then in the game:
    `cargo fmt --all -- --check && cargo check --features record && cargo clippy --all-targets --all-features -- -D warnings && cargo test --all-features` (CI runs the fmt check; the rollout script already formats).
    Commit: `feat(record): offline footage recorder from the template`.
 2. **Record.** `tools/record.sh` in the game dir. First release build takes
    minutes; the tour itself takes 3-6 minutes because every frame is read
-   back from the GPU. Do not run two recordings at once.
+   back from the GPU. Do not run two recordings at once, or a recording
+   beside another Bevy build. The whole run can outlast a ten-minute command
+   limit: start it as a background command and wait for it to exit, without
+   starting anything else meanwhile. A subagent must stay alive until its
+   recording exits; one that backgrounds `record.sh` and returns loses the
+   run. Afterwards check that no game process is left running.
 3. **Verify** before writing anything:
    - `manifest.json` `frames` is within 5 of
      `ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 build/record/tour.mp4`;
@@ -80,7 +91,13 @@ against the code before reuse).
 5. **Report.** Clip paths, the lead clip you'd cut first, and everything the
    tour did not reach (a boss, a fever mode, a rare drop) as candidates for
    a custom recording scenario. Commit `docs/video-notes.md`:
-   `docs: video notes for <Game>`.
+   `docs: video notes for <Game>`. Add or update the game's row in the
+   workspace's `docs/video-notes-index.md`; the sizzle reel reads its
+   `Folder` and `Lead clip` columns.
+
+The same capture feeds the store page: `tools/store-assets.sh` cuts the
+screenshots and trailer from `build/record/` and writes them into
+`assets/info.json` (the `generating-cartridge-metadata` skill).
 
 ## Sizzle reel
 
@@ -95,9 +112,12 @@ python3 .claude/skills/recording-game-footage/tools/reel.py --init
 python3 .claude/skills/recording-game-footage/tools/reel.py
 ```
 
-Outputs `build/reel/reel-16x9.mp4` and `build/reel/reel-9x16.mp4`. Verify
-with `ffprobe` durations (≈ 16 × (1.5 + 4.5) + 3 s for a 16-game reel) and by
-reading one frame each from a title card, a clip, and the end card.
+Outputs `build/reel/reel-16x9.mp4` and `build/reel/reel-9x16.mp4`. Each game
+in `docs/reel.json` needs a recording in `games/<folder>/build/record/` and
+its `assets/cartridge.png`. Verify with `ffprobe` durations (for N games,
+N × (`card_secs` + each clip's `length`) + `end_secs`; the defaults are 1.5,
+4.5 and 3 s) and by reading one frame each from a title card, a clip, and
+the end card.
 
 One reel mixes games of different ratios. No clip is stretched or cropped:
 
@@ -116,13 +136,14 @@ with blur on both sides.
 |---------|-----|
 | Recording with `cargo run --features autopilot` | That saves nine stills only. Use `tools/record.sh`. |
 | Two `Screenshot`s in one frame | Under `record`, `shot()` must write `RecordBeat`, never spawn a Screenshot; Bevy drops the duplicate. |
-| Notes written from the catalog file without checking the code | The catalog is a 2026-09-09 snapshot. Re-verify constants and names in `src/`. |
+| Notes carried over from an older `docs/video-notes.md` without checking the code | Games change. Re-verify constants and names in `src/`. |
+| Unsetting `GX_MUTE` to "get audio" | Not needed: the mute never reaches the recording. If `audio.peak` is 0 the cause is elsewhere (see below). |
+| Run ends after a few seconds with "No windows are open, exiting" | The window closed early; a plain re-run has been enough. |
 | Frame count far below expected | The run crashed or the bot skipped a state; read the cargo output, check `events.jsonl`'s last lines. |
 | Committing `build/record` | It is gitignored; never force-add it. Deliver clips by path or SendUserFile. |
 | Running on the web build | The recorder is native-only; web builds never include it. |
-| Rolling out over an old `record.rs` | The script deletes it before copying the folder module in; don't hand-restore a stray `record.rs`. |
-| Hunted's flat layout | No `src/game/`; the recorder lands at `src/record/` (see irregular-games.md). |
+| A game with no `src/game/` | The recorder lands at `src/record/` and is wired from `main.rs` (see irregular-games.md). |
 | Manifest `audio.peak` is 0 | The game muted itself under the autopilot (grand-theft-otto honours `AUTOPILOT_SOUND`, which `record.sh` sets); look for `GlobalVolume` inserts gated on harness/autopilot flags. |
 | `record.sh: captured WxH, expected WxH` | The window did not get its size. A 3:4 capture at 1.5 is 1440 rows tall: record on a display with more rows than that, or run `AUTOPILOT_SCALE=1.0 tools/record.sh`. |
-| `game-size: src/display.rs not found` | The game has not been converted off 16:9 yet. Record it as it is with `GAME_SIZE=1280x720 tools/record.sh`. |
-| Reusing clips recorded before the ratio change | They are 16:9. Re-record; `store-assets.sh` refuses footage at another ratio. |
+| `game-size: src/display.rs not found` | The game still renders at the legacy 16:9 size. Record it as it is with `GAME_SIZE=1280x720 tools/record.sh`. |
+| Reusing clips recorded before the game changed size or ratio | Re-record; `store-assets.sh` refuses footage at another ratio. |
