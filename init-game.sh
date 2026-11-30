@@ -55,6 +55,16 @@ while IFS= read -r f; do
         "$f" 2>/dev/null && rm -f "$f.gxbak" || true
 done <<< "$files"
 
+# A game calls the versioned reusable workflows from the template repo instead
+# of carrying their logic. The template's own callers use local paths, so swap
+# in the remote-calling ones (already renamed by the loop above) and drop the
+# reusable files and the staging folder. See docs/reusable-workflows.md.
+if [ -d tools/caller-workflows ]; then
+    cp tools/caller-workflows/*.yml .github/workflows/
+    rm -rf tools/caller-workflows
+    rm -f .github/workflows/game-ci.yml .github/workflows/game-deploy.yml .github/workflows/game-release.yml
+fi
+
 echo "Done. Next steps:"
 echo "  0. Fill in docs/game-brief.md (pitch, core loop, MVP <= 7 items)."
 echo "     Then pick the game's ratio: set GAME_WIDTH / GAME_HEIGHT in src/display.rs"

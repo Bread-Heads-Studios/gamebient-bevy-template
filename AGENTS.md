@@ -384,6 +384,9 @@ Full rules: "Typography and cards" in `docs/conventions.md`.
   `make-cartridge.sh` regenerates the `assets/cartridge.png` box cover (an
   autopilot gameplay screenshot composed into `tools/cartridge-cover.svg`,
   rendered with `rsvg-convert` — `brew install librsvg`).
+- **Workflows are reusable** (`game-ci.yml`, `game-deploy.yml`, `game-release.yml`):
+  `ci.yml`/`deploy.yml`/`release.yml` are thin callers; the logic and its
+  inputs are in `docs/reusable-workflows.md`. Games copy `tools/caller-workflows/`.
 - **`ci.yml`** runs on PRs and direct pushes to `main`: `fmt --check`,
   `clippy -D warnings`, `cargo test`. It skips docs-only changes and pushes that
   merely land an already-tested PR. No wasm build: that is `deploy.yml`'s job.
