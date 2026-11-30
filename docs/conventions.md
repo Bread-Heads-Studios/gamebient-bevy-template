@@ -238,9 +238,16 @@ Vsync is pinned (`PresentMode::AutoVsync`).
 
 The template ships the Gamebient presentation kit: `StudioLogo` (Bread Heads
 splash, auto-advance ~2.8 s, any button skips) → `Menu` → `HowToPlay` (once
-per session) → `Playing` → `GameOver` → `Menu`. Every transition goes through
-`ui::transition::ScreenFade` — never set `NextState<GameState>` directly;
-call `fade.request(target)` and gate input handlers on `fade.is_idle()`.
+per boot; once per browser on the web) → `Playing` → `GameOver` → `Menu`.
+Every transition goes through `ui::transition::ScreenFade` — never set
+`NextState<GameState>` directly; call `fade.request(target)`.
+
+Menu screens (logo, title, how-to-play, end cards) take their input from
+`ui::first_play::MenuInput` and act through `menu.confirm_into(&mut fade,
+pace, target)`, never from `GameInput` behind a `fade.is_idle()` gate: that
+is what makes a tap on the game count on the web and keeps a press made
+during a fade-in from being dropped. With `?instant=1` the logo is not shown
+and one confirm starts the run. See "The path to first play" in `AGENTS.md`.
 
 Per-game work when building on the template:
 - **Title:** follow the title anatomy in "Typography and cards": theme the
@@ -267,6 +274,8 @@ The GX house rules for type and panels (the fleet spec is
 | `src/ui/fit.rs` | verbatim | `Face`, `fit_font_size`, `ui_width` |
 | `src/ui/card.rs` | verbatim | `CardStyle`, `card`, `card_with`, `CardIntro`, the 8 px scale |
 | `src/ui/studio_logo.rs` | verbatim | the Bread Heads card |
+| `src/ui/transition.rs` | template; a game may change its `Pulse` half | `ScreenFade` (keep in step with the template), the prompt pulse |
+| `src/ui/first_play.rs` | verbatim | `MenuInput` (Confirm or a tap), `ButtonPrompt`, `InstantPlay`, the remembered how-to-play |
 | `src/ui/fonts.rs` + `src/ui/fonts/` | template, then the game's own faces | embedded faces, `UiFonts`, `install_fonts`, the TTF metric test |
 | `src/ui/theme.rs` | the game's own | palette, card styles, pause word |
 | `src/ui/backdrop.rs` | the game's own | the title backdrop motif |

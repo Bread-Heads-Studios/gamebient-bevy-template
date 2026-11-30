@@ -4,6 +4,7 @@ use bevy::prelude::*;
 pub mod backdrop;
 pub mod card;
 pub mod demo_end;
+pub mod first_play;
 pub mod fit;
 #[cfg(test)]
 mod font_metrics;
@@ -26,6 +27,9 @@ impl Plugin for UiPlugin {
             // Cross-state fade overlay + shared prompt pulse
             .insert_resource(transition::ScreenFade::boot())
             .insert_resource(theme::end_card_style())
+            // Menu input (Confirm or a tap), prompts that name the player's
+            // button, `?instant=1` and the remembered how-to-play.
+            .add_plugins(first_play::FirstPlayPlugin)
             .add_systems(Startup, transition::spawn_fade_overlay)
             .add_systems(Update, transition::update_fade)
             // After `LookSet`: a look change retints `TextColor` there and
@@ -49,8 +53,8 @@ impl Plugin for UiPlugin {
                 OnExit(GameState::StudioLogo),
                 studio_logo::despawn_studio_logo,
             )
-            // How-to-play screen (shown once per session before the first game)
-            .init_resource::<how_to_play::SeenHowToPlay>()
+            // How-to-play screen (shown once, before the first game;
+            // `first_play::SeenHowToPlay` is inserted by `FirstPlayPlugin`)
             .add_systems(
                 OnEnter(GameState::HowToPlay),
                 (

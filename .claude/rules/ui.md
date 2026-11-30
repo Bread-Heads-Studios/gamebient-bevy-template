@@ -16,7 +16,11 @@ shape" in `docs/conventions.md`.
   `UiTransform` or alpha.
 - Author against a 720 short side. Never set `UiScale` and never write a
   resolution; sizes come from `src/display.rs`.
-- `fit.rs`, `card.rs` and `studio_logo.rs` are copied into games verbatim.
-  Change them here only if every game should get the change.
+- `fit.rs`, `card.rs`, `studio_logo.rs` and `first_play.rs` are copied into
+  games verbatim. Change them here only if every game should get the change.
+- Menu screens read `first_play::MenuInput` and act through
+  `confirm_into`; never `GameInput` behind `fade.is_idle()`. A prompt is
+  written `PRESS ENTER ...` and tagged `ButtonPrompt`. See "The path to
+  first play" in `AGENTS.md`.
 - The title settles by t = 1.0 s (autopilot shots fire then); nothing
   flashes faster than 3 Hz.
