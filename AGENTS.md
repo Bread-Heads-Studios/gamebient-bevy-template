@@ -446,8 +446,13 @@ or `docs/`.
 These cost real debugging time on the project this template was extracted from:
 
 - **`wasm-bindgen-cli` version MUST equal the `wasm-bindgen` lib version** in
-  `Cargo.lock`, or the wasm bundle fails to load at runtime. Pinned in `install.sh`
-  and both workflows — bump them together. The wasm-only pins `js-sys`
+  `Cargo.lock`, or the wasm bundle fails to load at runtime. Nothing
+  to bump by hand: `tools/ensure-wasm-bindgen.sh` (called by `build_web.sh`,
+  `install.sh`, `tools/build_editor.sh`, `tools/build_verify.sh`) and the
+  deploy/release workflows derive the CLI version from `Cargo.lock` via
+  `tools/wasm-bindgen-version.sh`. The Rust version is pinned once in
+  `rust-toolchain.toml` (workflows read it); bump it there and run clippy.
+  The wasm-only pins `js-sys`
   (`=0.3.85`) and `wasm-bindgen-futures` (`=0.4.58`) in `Cargo.toml` must move
   with it, to the versions the new `wasm-bindgen` resolves to in `Cargo.lock`.
 - **`wasm-opt` needs the feature flags** `--enable-bulk-memory

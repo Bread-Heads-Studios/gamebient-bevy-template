@@ -14,4 +14,7 @@ paths:
   gets its test updated in the same change. See "Writing checks" in
   `AGENTS.md`: watch a new check fail before trusting it.
 - `wasm-bindgen-cli` must equal the `wasm-bindgen` version in `Cargo.lock`;
-  bump `install.sh` and both workflows together.
+  never write the version
+  down: `tools/wasm-bindgen-version.sh` derives it and
+  `tools/ensure-wasm-bindgen.sh` installs it. The Rust version lives only in
+  `rust-toolchain.toml`.

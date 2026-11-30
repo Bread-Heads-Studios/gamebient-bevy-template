@@ -28,7 +28,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml is the one place the Rust version lives.
+      - name: Read pinned Rust version
+        id: rust
+        run: echo "channel=$(sed -n 's/^channel *= *"\(.*\)".*/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.rust.outputs.channel }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -56,11 +63,16 @@ jobs:
           # preinstalled, so install it explicitly. binaryen provides wasm-opt.
           sudo apt-get install -y --no-install-recommends binaryen zip
 
+      - name: Read wasm-bindgen version
+        id: wbg
+        if: matrix.target == 'web'
+        run: echo "version=$(tools/wasm-bindgen-version.sh)" >> "$GITHUB_OUTPUT"
+
       - name: Install wasm-bindgen-cli (web)
         if: matrix.target == 'web'
         uses: taiki-e/install-action@v2
         with:
-          tool: wasm-bindgen-cli@0.2.108
+          tool: wasm-bindgen-cli@${{ steps.wbg.outputs.version }}
 
       # The aarch64 release build uses fat LTO with codegen-units=1, which peaks
       # past the runner's RAM and gets OOM-killed (SIGKILL) inside the cross
