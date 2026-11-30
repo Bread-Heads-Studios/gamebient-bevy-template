@@ -6,11 +6,8 @@ echo "Building Gamebient Game for Web (WASM)..."
 # Ensure wasm target is installed
 rustup target add wasm32-unknown-unknown 2>/dev/null || true
 
-# Check for wasm-bindgen
-if ! command -v wasm-bindgen &> /dev/null; then
-    echo "Installing wasm-bindgen-cli..."
-    cargo install wasm-bindgen-cli
-fi
+# wasm-bindgen CLI must equal the library version in Cargo.lock; installs it if not.
+bash "$(dirname "$0")/tools/ensure-wasm-bindgen.sh"
 # wasm-opt is required; fail loudly if missing.
 if ! command -v wasm-opt &> /dev/null; then
     echo "ERROR: wasm-opt not found. Install binaryen (e.g. 'npm install -g wasm-opt')." >&2
@@ -31,7 +28,7 @@ bundle() {
 
     # --locked: Cargo.lock is committed, and this same script is the Vercel
     # build command, so a deploy must use the exact dependency versions CI
-    # tested (wasm-bindgen in particular, whose CLI install.sh pins separately).
+    # tested (wasm-bindgen in particular, whose CLI is derived from Cargo.lock by tools/ensure-wasm-bindgen.sh).
     if [ -n "$features" ]; then
         cargo build --locked --profile wasm-release --target wasm32-unknown-unknown --features "$features"
     else

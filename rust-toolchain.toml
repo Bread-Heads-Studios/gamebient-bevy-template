@@ -1,2 +1,8 @@
+# The one place the Rust version lives. CI (ci.yml, deploy.yml, release.yml)
+# reads `channel` from here, and rustup installs the components and targets
+# below on the first cargo run. Bump the channel here, run
+# `cargo clippy --all-targets --all-features -- -D warnings`, and commit.
 [toolchain]
-channel = "stable"
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

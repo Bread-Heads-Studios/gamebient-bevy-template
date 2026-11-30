@@ -10,7 +10,7 @@ rustup target add wasm32-unknown-unknown 2>/dev/null || true
 # library must match the pinned CLI below.
 cargo build --locked --profile wasm-release --target wasm32-unknown-unknown \
     --bin verify --features verify
-command -v wasm-bindgen >/dev/null || { echo "wasm-bindgen-cli missing (see install.sh)" >&2; exit 1; }
+bash "$(dirname "$0")/ensure-wasm-bindgen.sh" || { echo "wasm-bindgen-cli missing or not matching Cargo.lock (see install.sh)" >&2; exit 1; }
 command -v wasm-opt >/dev/null || { echo "wasm-opt missing (binaryen)" >&2; exit 1; }
 # Needed at the very end, for dist-verify.zip (what build_web.sh publishes as
 # dist/verify.zip and release.yml attaches). Checked here, with the other two

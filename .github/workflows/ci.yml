@@ -76,8 +76,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml is the one place the Rust version lives.
+      - name: Read pinned Rust version
+        id: rust
+        run: echo "channel=$(sed -n 's/^channel *= *"\(.*\)".*/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ steps.rust.outputs.channel }}
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
 
@@ -125,6 +131,9 @@ jobs:
       - name: Stale-size lint
         run: tools/test_aspect_docs.sh
 
+      - name: wasm-bindgen version script tests
+        run: tools/test_wasm_bindgen_version.sh
+
   rollout:
     name: rollout-replay.sh
     # A push to main that lands a PR already ran this job on the PR, so skip
@@ -167,8 +176,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml is the one place the Rust version lives.
+      - name: Read pinned Rust version
+        id: rust
+        run: echo "channel=$(sed -n 's/^channel *= *"\(.*\)".*/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ steps.rust.outputs.channel }}
           components: rustfmt
 
       - uses: Swatinem/rust-cache@v2
