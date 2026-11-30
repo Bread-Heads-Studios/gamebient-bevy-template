@@ -276,8 +276,9 @@ The target is about ten seconds from opening a game to playing it.
    `menu.confirm_into(&mut fade, Pace::Eager, GameState::Playing)`.
 4. `menu.rs`: `menu_input` takes `ResMut<MenuInput>` and routes through
    `confirm_into` (`Pace::Eager` on the title, `Pace::Settled` on end
-   cards). A game with extra title keys or sub-screens keeps them and swaps
-   only its confirm read.
+   cards). A game whose title starts on its own buttons (A or Start only,
+   B opening a sub-screen) keeps them: it passes `menu.tap || <its
+   buttons>` to `menu.press_into(..)` instead.
 5. Tag every `PRESS ENTER ...` prompt with `ButtonPrompt` (title,
    how-to-play, game over, demo over, any game-specific card) and make sure
    each is written `PRESS ENTER ...`.

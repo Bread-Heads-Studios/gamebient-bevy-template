@@ -208,6 +208,10 @@ pub struct MenuInput {
     pub confirm: bool,
     /// Any canon button, or a tap / click on the game (studio-logo skip).
     pub any: bool,
+    /// The tap / click on the game alone, for a screen whose buttons are not
+    /// the canon Confirm (a title where B opens a sub-screen): pass
+    /// `menu.tap || <its own buttons>` to [`MenuInput::press_into`].
+    pub tap: bool,
     held: bool,
 }
 
@@ -216,7 +220,19 @@ impl MenuInput {
     /// when this frame's confirm (or one held through the fade-in) should
     /// count. Returns true on the frame the request is accepted.
     pub fn confirm_into(&mut self, fade: &mut ScreenFade, pace: Pace, target: GameState) -> bool {
-        if !confirm_latch(&mut self.held, self.confirm, FadeNow::of(fade), pace) {
+        self.press_into(self.confirm, fade, pace, target)
+    }
+
+    /// [`Self::confirm_into`] for a screen that decides for itself what
+    /// counts as its press this frame (see [`MenuInput::tap`]).
+    pub fn press_into(
+        &mut self,
+        pressed: bool,
+        fade: &mut ScreenFade,
+        pace: Pace,
+        target: GameState,
+    ) -> bool {
+        if !confirm_latch(&mut self.held, pressed, FadeNow::of(fade), pace) {
             return false;
         }
         match pace {
@@ -240,6 +256,7 @@ pub fn collect_menu_input(
         mouse.is_some_and(|m| m.just_pressed(MouseButton::Left)),
         touches.is_some_and(|t| t.any_just_pressed()),
     );
+    menu.tap = tap;
     menu.confirm = input.confirm_just_pressed || tap;
     menu.any = input.any_just_pressed || tap;
     // A held confirm never outlives its screen.
@@ -531,6 +548,21 @@ mod tests {
         assert!(fade.is_fading_out());
     }
 
+    /// A screen with its own buttons feeds its own press; a canon Confirm
+    /// it did not ask for does nothing.
+    #[test]
+    fn press_into_takes_the_screens_own_press() {
+        let mut fade = ScreenFade::default();
+        let mut menu = MenuInput {
+            confirm: true,
+            ..default()
+        };
+        assert!(!menu.press_into(false, &mut fade, Pace::Eager, GameState::Playing));
+        assert!(fade.is_idle());
+        assert!(menu.press_into(true, &mut fade, Pace::Eager, GameState::Playing));
+        assert!(fade.is_fading_out());
+    }
+
     #[test]
     fn prompts_name_the_button_for_each_device() {
         let written = "PRESS ENTER - CLOCK IN";
@@ -645,7 +677,7 @@ mod tests {
             .press(MouseButton::Left);
         app.update();
         let menu = app.world().resource::<MenuInput>();
-        assert!(menu.confirm && menu.any);
+        assert!(menu.confirm && menu.any && menu.tap);
         assert_eq!(*app.world().resource::<GameInput>(), GameInput::default());
 
         // The same click with the pointer off (native) is not a confirm.
