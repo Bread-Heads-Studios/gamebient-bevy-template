@@ -105,6 +105,7 @@ pub fn spawn_demo_end(mut commands: Commands, data: Res<GameData>) {
                 BODY.fitted(RESTART_PROMPT, 24.0),
                 TextColor(PAPER),
                 PROMPT_PULSE,
+                crate::ui::first_play::ButtonPrompt,
             ));
         });
 }

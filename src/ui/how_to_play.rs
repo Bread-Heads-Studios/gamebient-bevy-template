@@ -1,24 +1,33 @@
 use bevy::prelude::*;
 
 use crate::game::audio::SfxEvent;
-use crate::game::input::GameInput;
 use crate::game::states::GameState;
 use crate::ui::card::{CardLookExt, S1, S2, S4, card_with};
+pub use crate::ui::first_play::SeenHowToPlay;
+use crate::ui::first_play::{ButtonPrompt, MenuInput, Pace};
 use crate::ui::fonts::{BODY, DISPLAY};
 use crate::ui::menu::PROMPT_PULSE;
 use crate::ui::theme::{MUTED, NIGHT, PAPER, RAIL, RAIL_ROLES, SIGNAL, TITLE_SHADOW};
 use crate::ui::transition::ScreenFade;
 
-/// Set once the player has seen the how-to-play screen this session; never
-/// reset, so the screen shows exactly once per boot.
-#[derive(Resource, Default)]
-pub struct SeenHowToPlay(pub bool);
-
-/// Where the title screen's start action goes: the how-to-play screen on the
-/// first run of a session, straight into gameplay afterwards.
+/// Where the title screen's start action goes: the how-to-play screen the
+/// first time (once per boot natively, once per browser on the web; see
+/// `first_play::SeenHowToPlay`), straight into gameplay afterwards.
 pub fn start_target(seen_how_to_play: bool) -> GameState {
     if seen_how_to_play {
         GameState::Playing
+    } else {
+        GameState::HowToPlay
+    }
+}
+
+/// The first screen in instant play (`?instant=1`, where the studio logo is
+/// not shown): how-to-play for a browser that has never seen it, the title
+/// otherwise. Either way one confirm starts the run, so on the website's
+/// play pages how-to-play never costs a press.
+pub fn instant_entry(seen_how_to_play: bool) -> GameState {
+    if seen_how_to_play {
+        GameState::Menu
     } else {
         GameState::HowToPlay
     }
@@ -45,9 +54,9 @@ const LABEL_WIDTH: f32 = 170.0;
 pub const HEADLINE: &str = "HOW TO PLAY";
 pub const LAUNCH_PROMPT: &str = "PRESS ENTER TO START";
 
-/// Marks the how-to-play screen as seen for the rest of the session.
+/// Marks the how-to-play screen as seen (and, on the web, remembers it).
 pub fn mark_seen(mut seen: ResMut<SeenHowToPlay>) {
-    seen.0 = true;
+    seen.mark();
 }
 
 /// Spawns the showcase and screen chrome.
@@ -124,6 +133,7 @@ pub fn spawn_how_to_play(
                     BODY.font(26.0),
                     TextColor(PAPER),
                     PROMPT_PULSE,
+                    ButtonPrompt,
                 ));
         });
 
@@ -215,16 +225,14 @@ pub fn sweep_on_enter(mut sfx: MessageWriter<SfxEvent>) {
 }
 
 /// Launch input: the canon Confirm action (Enter / Space / Z, any face
-/// button, pad Start or A), gated on the fade being idle.
+/// button, pad Start or A) or a tap on the game (`first_play::MenuInput`).
+/// A press while the screen is still fading in counts.
 pub fn how_to_play_input(
-    input: Res<GameInput>,
+    mut menu: ResMut<MenuInput>,
     mut fade: ResMut<ScreenFade>,
     mut sfx: MessageWriter<SfxEvent>,
 ) {
-    if !fade.is_idle() {
-        return;
-    }
-    if input.confirm_just_pressed && fade.request(GameState::Playing) {
+    if menu.confirm_into(&mut fade, Pace::Eager, GameState::Playing) {
         sfx.write(SfxEvent::Confirm);
     }
 }
@@ -243,6 +251,14 @@ mod tests {
     #[test]
     fn first_start_shows_how_to_play_then_skips_it() {
         assert_eq!(start_target(false), GameState::HowToPlay);
+        assert_eq!(start_target(true), GameState::Playing);
+    }
+
+    #[test]
+    fn instant_play_opens_on_how_to_play_once_then_on_the_title() {
+        assert_eq!(instant_entry(false), GameState::HowToPlay);
+        assert_eq!(instant_entry(true), GameState::Menu);
+        // One confirm from either starts the run.
         assert_eq!(start_target(true), GameState::Playing);
     }
 }

@@ -219,6 +219,80 @@ Production checks after a release:
   lands on the verified leaderboard.
 - `/` plays and stops at the cut with the card.
 
+## The path to first play
+
+`src/ui/first_play.rs` (copied verbatim into games) owns everything between
+the engine starting and the first run that is not the game's own screens.
+The target is about ten seconds from opening a game to playing it.
+
+- **Menu screens read `first_play::MenuInput`, never `GameInput`.** It is the
+  canon Confirm (A, B or Start) or, on web builds, a tap or click on the game
+  (`PointerConfirm`, off natively). The tap is read from Bevy's pointer state
+  in the UI layer only: it never writes `GameInput`, `VirtualInput` or the
+  tick input, so it cannot reach gameplay or a recorded replay. Never read
+  the pointer from a sim system.
+- **A press during a fade-in is never dropped.** A screen acts through
+  `menu.confirm_into(&mut fade, pace, target)`: `Pace::Eager` (studio logo,
+  title, how-to-play) acts at once and cuts the fade-in short
+  (`ScreenFade::request_eager`); `Pace::Settled` (game over, demo over)
+  holds the press until the card has arrived, so a mashed button cannot
+  dismiss a score nobody has seen. Everything else keeps `fade.request`.
+- **Prompts name the button the player has.** Write a prompt for the
+  keyboard, starting `PRESS ENTER`, and tag its `Text` with `ButtonPrompt`:
+  it reads `TAP A ...` on a touch screen (the on-screen pad's A; a tap on
+  the game works too) and `PRESS A ...` on a gamepad, following the last
+  device used (`PromptDevice`). The other phrases are shorter, so the fitted
+  size holds. A Look Pack's prompt string follows the same rule.
+- **How-to-play is remembered per browser** on the web
+  (`SeenHowToPlay`, `localStorage` key `gx:<crate>:how-to-seen`), once per
+  boot natively. A browser that refuses storage to a framed page falls back
+  to once per page load.
+- **Instant play:** `?instant=1` (web; `GX_INSTANT=1` natively, for testing),
+  read into `InstantPlay`. The website's own play pages add it; cabinets and
+  docks never do. With it the studio logo is not shown (the state lasts a
+  frame or two behind the black boot overlay) and the first screen is
+  how-to-play for a browser that has never seen it, the title otherwise
+  (`how_to_play::instant_entry`). One confirm from either starts the run.
+- **The studio logo** is skipped by any canon button or (web) a tap, even
+  while it is still fading in; on web the skip fade is 0.2 s.
+- Without the flag, native and cabinet flows are as before: logo, title,
+  how-to-play once, play. `autopilot` and `record` are unchanged.
+
+**Porting it into a game** (about 30 lines of hand edits):
+
+1. Copy `src/ui/first_play.rs` and `src/ui/studio_logo.rs` from the
+   template, and `src/ui/transition.rs` too if the game's copy is still the
+   template's; a game that changed its `Pulse` half takes the `ScreenFade`
+   additions by hand (`QUICK_FADE_SECS`, `request_eager`,
+   `request_eager_with`, `is_fading_in`, `is_fading_out` and their two
+   tests). Add `pub mod first_play;` and
+   `.add_plugins(first_play::FirstPlayPlugin)` to `src/ui/mod.rs` and delete
+   its `.init_resource::<how_to_play::SeenHowToPlay>()`.
+2. `Cargo.toml`: add `"Navigator"` and `"Storage"` to the wasm `web-sys`
+   features.
+3. `how_to_play.rs`: replace the `SeenHowToPlay` struct with
+   `pub use crate::ui::first_play::SeenHowToPlay;`, make `mark_seen` call
+   `seen.mark()`, add `instant_entry`, and change `how_to_play_input` to
+   `menu.confirm_into(&mut fade, Pace::Eager, GameState::Playing)`.
+4. `menu.rs`: `menu_input` takes `ResMut<MenuInput>` and routes through
+   `confirm_into` (`Pace::Eager` on the title, `Pace::Settled` on end
+   cards). A game whose title starts on its own buttons (A or Start only,
+   B opening a sub-screen) keeps them: it passes `menu.tap || <its
+   buttons>` to `menu.press_into(..)` instead.
+5. Tag every `PRESS ENTER ...` prompt with `ButtonPrompt` (title,
+   how-to-play, game over, demo over, any game-specific card) and make sure
+   each is written `PRESS ENTER ...`.
+6. Grep the UI for any other `confirm_just_pressed` / `fade.is_idle()` on a
+   menu screen and move it to `MenuInput`. Leave pause and gameplay alone.
+7. `cargo test`, then `GX_INSTANT=1 cargo run` and a web build opened with
+   `?mute=1` and `?mute=1&instant=1` on a phone-sized touch profile: a tap on
+   the game must start a run, and a replay recorded that way must verify.
+
+A game whose states are named differently (`MainMenu`, `ItemKey`, a flat
+`src/`) edits `instant_entry`, the `GameState::Menu` in `studio_logo.rs`
+and the three `use` paths at the top of `first_play.rs`; nothing else in
+that file names a state.
+
 ## Content kit
 
 Level layout, saved tunable values, sprites and audio live as files in
@@ -257,13 +331,15 @@ Full rules: "Typography and cards" in `docs/conventions.md`.
   `UiTransform` or alpha.
 - **Title anatomy:** animated on-theme backdrop, display lockup with depth
   in the upper ~45%, a prompt rail on a plate (pulsing verb prompt naming
-  the button, one controls line, best chip), settled by t = 1.0 s.
+  the button the player has, via `ButtonPrompt`; one controls line; best
+  chip), settled by t = 1.0 s.
 - **Cards:** one `CardStyle` set per game in `src/ui/theme.rs`, built with
   `card::card` / `card_with`, entering with `card::intro()` (<= 250 ms,
   `UiTransform`), spaced on the 8 px scale (`card::S1..S6`). Game over and
   pause are cards.
-- `fit.rs`, `card.rs` and `studio_logo.rs` are copied into games verbatim;
-  `fonts.rs`, `theme.rs`, `backdrop.rs` and the screens are the game's own.
+- `fit.rs`, `card.rs`, `studio_logo.rs` and `first_play.rs` are copied
+  into games verbatim; `fonts.rs`, `theme.rs`, `backdrop.rs` and the screens
+  are the game's own.
   `Face` has `widest_em`, an `advances` table (every printable-ASCII
   character's widest **shaped** advance in ems, kerning and contextual
   alternates included, which `LookFit` sizes pack strings by) and a

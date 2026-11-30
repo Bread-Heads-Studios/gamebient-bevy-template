@@ -8,6 +8,11 @@ pub const DEFAULT_FADE_SECS: f32 = 0.4;
 /// Boot fade-in duration (black → studio logo) in seconds.
 pub const BOOT_FADE_SECS: f32 = 0.6;
 
+/// Fade used when a player's input cuts a screen short on the way to first
+/// play (a skipped studio logo on the web, the instant-play hop): quick, but
+/// still a fade and never a hard cut.
+pub const QUICK_FADE_SECS: f32 = 0.2;
+
 /// Full-screen fade driver. Screens request state changes through this so
 /// every transition passes through a fade-to-black instead of a hard cut.
 #[derive(Resource)]
@@ -61,8 +66,41 @@ impl ScreenFade {
         true
     }
 
+    /// Like [`Self::request`], but also accepted while the current screen is
+    /// still fading in: the fade-in is cut short and the fade-out starts from
+    /// the overlay's present alpha. Only a fade-out in progress rejects it.
+    ///
+    /// For the screens on the way to first play (studio logo, title,
+    /// how-to-play), so a press made while one of them is still arriving is
+    /// acted on instead of dropped. Everything else keeps [`Self::request`].
+    pub fn request_eager(&mut self, target: GameState) -> bool {
+        self.request_eager_with(target, DEFAULT_FADE_SECS)
+    }
+
+    /// [`Self::request_eager`] with an explicit fade-out/fade-in duration.
+    pub fn request_eager_with(&mut self, target: GameState, duration: f32) -> bool {
+        if self.is_fading_out() {
+            return false;
+        }
+        self.phase = FadePhase::FadingOut {
+            target,
+            duration: duration.max(f32::EPSILON),
+        };
+        true
+    }
+
     pub fn is_idle(&self) -> bool {
         self.phase == FadePhase::Idle
+    }
+
+    /// The current screen is arriving (overlay going from black to clear).
+    pub fn is_fading_in(&self) -> bool {
+        matches!(self.phase, FadePhase::FadingIn { .. })
+    }
+
+    /// The current screen is leaving; the next state is already decided.
+    pub fn is_fading_out(&self) -> bool {
+        matches!(self.phase, FadePhase::FadingOut { .. })
     }
 
     pub fn alpha(&self) -> f32 {
@@ -183,6 +221,31 @@ mod tests {
         assert!(!fade.request(GameState::Menu));
         fade.tick(0.5); // completes the fade-out
         assert!(!fade.request(GameState::Menu)); // still fading in
+    }
+
+    #[test]
+    fn eager_request_cuts_a_fade_in_short_from_its_present_alpha() {
+        let mut fade = ScreenFade::boot();
+        fade.tick(0.3); // half way through the 0.6 s boot fade-in
+        let alpha = fade.alpha();
+        assert!(fade.is_fading_in() && alpha > 0.4 && alpha < 0.6);
+        // The plain request still drops it; the eager one takes it.
+        assert!(!fade.request(GameState::Menu));
+        assert!(fade.request_eager(GameState::Menu));
+        assert!(fade.is_fading_out());
+        assert_eq!(fade.alpha(), alpha, "no jump in the overlay");
+        // Only the rest of the way to black is left: well under a full fade.
+        assert_eq!(fade.tick(0.1), None);
+        assert_eq!(fade.tick(0.15), Some(GameState::Menu));
+    }
+
+    #[test]
+    fn eager_request_is_rejected_only_while_fading_out() {
+        let mut fade = ScreenFade::default();
+        assert!(fade.request_eager(GameState::Playing), "idle accepts");
+        assert!(!fade.request_eager(GameState::Menu), "already leaving");
+        assert_eq!(fade.tick(0.5), Some(GameState::Playing));
+        assert!(fade.request_eager(GameState::Menu), "fading in accepts");
     }
 
     #[test]
