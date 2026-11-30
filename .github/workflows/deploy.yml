@@ -35,7 +35,9 @@ jobs:
   deploy:
     name: build + deploy (Vercel prebuilt)
     if: vars.VERCEL_PROJECT_ID != ''
-    runs-on: ubuntu-latest
+    # Repo variable GX_RUNNER names a self-hosted runner label; unset (or
+    # deleted when that machine is down) falls back to a GitHub-hosted runner.
+    runs-on: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
     # Cap a hung job; GitHub's default is 6 h of billed minutes.
     timeout-minutes: 45
     env:
@@ -48,11 +50,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Self-hosted: checkout's `git clean` wipes target/, so point it at the
+      # runner's build cache, which survives between runs. The scripts hardcode
+      # target/ paths, hence a symlink, not CARGO_TARGET_DIR. The marker file
+      # tells the runner's cache trimmer this directory is in use.
+      - name: Persistent target dir (self-hosted)
+        if: runner.environment == 'self-hosted'
+        run: |
+          dir="$HOME/gx-target/${{ github.event.repository.name }}/deploy-${{ github.job }}"
+          mkdir -p "$dir"
+          touch "$dir/.gx-last-used"
+          ln -sfn "$dir" target
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
         with:
           key: wasm
 
@@ -64,7 +79,9 @@ jobs:
         with:
           tool: wasm-bindgen-cli@0.2.108
 
+      # The self-hosted runner image has these preinstalled, and no sudo.
       - name: Install binaryen (wasm-opt)
+        if: runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends binaryen
