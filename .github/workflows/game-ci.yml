@@ -89,7 +89,12 @@ jobs:
       # First, so a script error fails in seconds rather than after the
       # build. ubuntu-latest ships shellcheck; the self-hosted image too.
       - name: shellcheck
-        run: shellcheck tools/*.sh build_web.sh install.sh .claude/hooks/*.sh
+        run: |
+          # .claude/hooks/ is optional (two games have it): with no match a
+          # glob stays literal and shellcheck exits 2, so drop the unmatched.
+          shopt -s nullglob
+          files=(tools/*.sh build_web.sh install.sh .claude/hooks/*.sh)
+          shellcheck "${files[@]}"
 
       # Self-hosted: checkout's `git clean` wipes target/, so point it at the
       # runner's build cache, which survives between runs. The scripts hardcode
@@ -148,7 +153,11 @@ jobs:
       # The content kit's promise: a data save to content/ (every tunable at
       # its max, then its min; one Thing moved and one removed) never fails
       # `cargo test`. Builds a scratch copy in target/extreme-content.
+      # Only games that carry the editor content kit have anything to test:
+      # the guard is the kit's own marker file, so no per-game setting can
+      # drift. A game with the kit but a stale script still fails loudly.
       - name: Extreme content tests
+        if: hashFiles('src/game/content/saved.rs') != ''
         run: tools/test_extreme_content.sh
 
       # Exercises the web fetch path: a 100-byte threshold pushes every

@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   deploy:
-    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-deploy.yml@workflows-v1
+    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-deploy.yml@workflows-v2
     with:
       runner: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
       production: ${{ github.event_name == 'push' || inputs.production }}

@@ -14,7 +14,7 @@ jobs:
     # the token it is given, so the caller must grant write.
     permissions:
       contents: write
-    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-release.yml@workflows-v1
+    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-release.yml@workflows-v2
     with:
       # Cargo binary name (the crate name in Cargo.toml). init-game.sh rewrites it.
       binary: gamebient-game
