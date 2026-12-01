@@ -275,7 +275,7 @@ The GX house rules for type and panels (the fleet spec is
 | `src/ui/card.rs` | verbatim | `CardStyle`, `card`, `card_with`, `CardIntro`, the 8 px scale |
 | `src/ui/studio_logo.rs` | verbatim | the Bread Heads card |
 | `src/ui/transition.rs` | template; a game may change its `Pulse` half | `ScreenFade` (keep in step with the template), the prompt pulse |
-| `src/ui/first_play.rs` | verbatim | `MenuInput` (Confirm or a tap), `ButtonPrompt`, `InstantPlay`, the remembered how-to-play |
+| `src/ui/first_play.rs` | verbatim | `MenuInput` (Confirm or a tap), `ButtonPrompt`, `KeyCopy` (key names become the pad's buttons), `InstantPlay`, the remembered how-to-play |
 | `src/ui/fonts.rs` + `src/ui/fonts/` | template, then the game's own faces | embedded faces, `UiFonts`, `install_fonts`, the TTF metric test |
 | `src/ui/theme.rs` | the game's own | palette, card styles, pause word |
 | `src/ui/backdrop.rs` | the game's own | the title backdrop motif |
@@ -338,7 +338,9 @@ The GX house rules for type and panels (the fleet spec is
     tagline.
   - **Prompt rail** at the bottom, on a themed plate (`theme::RAIL`): a
     verb prompt that names the button, pulsing with the shared `Pulse`
-    (`menu::PROMPT_PULSE`), one controls line, and the best score as a chip.
+    (`menu::PROMPT_PULSE`), one controls line written for the keyboard and
+    tagged `KeyCopy` (it names the pad's buttons on a phone or gamepad), and
+    the best score as a chip.
   - **Settled by t = 1.0 s**, because autopilot shots fire then. One
     primary moving layer plus the prompt pulse; ambient loops at 0.5 Hz or
     slower; nothing flashes faster than 3 Hz.

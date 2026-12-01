@@ -8,7 +8,7 @@ use crate::look::{ActiveLook, LookColour, LookText};
 use crate::ui::backdrop::spawn_backdrop;
 use crate::ui::card::{CardLookExt, S1, S2, S4, S6, card_node, card_with, chip_node, intro};
 use crate::ui::demo_end::spawn_demo_tag;
-use crate::ui::first_play::{ButtonPrompt, MenuInput, Pace};
+use crate::ui::first_play::{ButtonPrompt, KeyCopy, MenuInput, Pace, widest_key_copy};
 use crate::ui::fonts::{BODY, DISPLAY};
 use crate::ui::how_to_play::{SeenHowToPlay, start_target};
 use crate::ui::theme::{
@@ -29,7 +29,10 @@ pub const TAGLINE: &str = "A COLECOVISION GX CARTRIDGE";
 /// touch screen and `PRESS A ...` on a gamepad (`first_play::name_button`).
 /// TEMPLATE NOTE: a themed verb ("PRESS ENTER - CLOCK IN").
 pub const START_PROMPT: &str = "PRESS ENTER TO PLAY";
-/// Controls line under the start prompt. ASCII only.
+/// Controls line under the start prompt. ASCII only. Write it for the
+/// keyboard: tagged `KeyCopy`, it names the pad's buttons on a touch screen
+/// or a gamepad (`first_play::name_keys`).
+/// It is sized on its longest wording (`widest_key_copy`).
 pub const CONTROLS: &str = "Arrows / WASD: Move  |  Z: A  X: B  |  Esc: Pause";
 /// Game-over headline. TEMPLATE NOTE: a themed artefact's title ("SHIFT
 /// REPORT", "LAST SLICE").
@@ -171,8 +174,9 @@ pub fn spawn_menu(mut commands: Commands, data: Res<GameData>, look: Option<Res<
                                 .with_child((Text::new(best), BODY.font(15.0), TextColor(SIGNAL)));
                             line.spawn((
                                 Text::new(CONTROLS),
-                                BODY.fitted(CONTROLS, 16.0),
+                                BODY.fitted(&widest_key_copy(CONTROLS), 16.0),
                                 TextColor(MUTED),
+                                KeyCopy::default(),
                             ));
                         });
                     });

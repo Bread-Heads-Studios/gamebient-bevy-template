@@ -11,6 +11,10 @@
 //! * [`PromptDevice`] and [`ButtonPrompt`]: a prompt written `PRESS ENTER
 //!   ...` is shown as `TAP A ...` on a touch screen and `PRESS A ...` on a
 //!   gamepad, following whatever the player last used.
+//! * [`KeyCopy`]: any other line that names keys (the controls line, a
+//!   how-to-play line, a pause hint, a HUD hint) is written for the keyboard
+//!   and tagged; on a touch screen or a gamepad it names the pad's buttons
+//!   (`ARROWS / WASD` is `D-PAD`, `Z` is `A`, `X` is `B`, `ESC` is `PAUSE`).
 //! * [`InstantPlay`]: `?instant=1` (web) / `GX_INSTANT=1` (native testing).
 //!   The website's own play pages ask for it; cabinets and docks never do.
 //!   The studio logo is not shown and the first screen is how-to-play for a
@@ -424,6 +428,322 @@ pub fn starting_device(web: bool, touch: bool) -> (PromptDevice, VirtualPressMea
 }
 
 // ---------------------------------------------------------------------------
+// Copy that names the buttons the player has
+// ---------------------------------------------------------------------------
+
+/// Put this on any `Text` or `Text2d` that names keyboard keys: the controls
+/// line, a how-to-play line, a pause hint, a HUD hint. Write the text for the
+/// keyboard; on a touch screen or a gamepad it names the pad's buttons
+/// instead ([`name_keys`]). Whatever is written into the text later (a Look
+/// Pack string, a new hint) is taken as the new keyboard wording.
+///
+/// Not for a prompt (`PRESS ENTER ...` takes [`ButtonPrompt`]), and not for a
+/// text a system rewrites every frame: build that one with [`name_keys`].
+#[derive(Component, Clone, Debug, Default)]
+pub struct KeyCopy {
+    /// The text as the game wrote it.
+    written: String,
+    /// What this component last put on screen, and for which device.
+    shown: String,
+    device: Option<PromptDevice>,
+}
+
+/// A canon button, as copy names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Button {
+    Move,
+    A,
+    B,
+    Start,
+    Pause,
+}
+
+/// A key or button named in a line of copy: tokens `from..to`.
+#[derive(Clone, Copy, Debug)]
+struct Named {
+    from: usize,
+    to: usize,
+    button: Button,
+    /// Already the pad's own word (`A`, `D-PAD`, `STICK`, `START`), not a
+    /// keyboard key.
+    pad_word: bool,
+    stick: bool,
+}
+
+/// `text` cut into alternating words (ASCII letters and digits) and gaps.
+fn words_and_gaps(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut last: Option<bool> = None;
+    for (i, c) in text.char_indices() {
+        let word = c.is_ascii_alphanumeric();
+        if last.is_some_and(|l| l != word) {
+            out.push(&text[start..i]);
+            start = i;
+        }
+        last = Some(word);
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+fn is_word(token: &str) -> bool {
+    token.starts_with(|c: char| c.is_ascii_alphanumeric())
+}
+
+/// The key or button the word at `i` names, if it names one. Key words match
+/// in any case; the single letters only as capitals.
+fn named_at(tokens: &[&str], i: usize) -> Option<Named> {
+    let then = |gap: &str, word: &str| {
+        tokens.get(i + 1) == Some(&gap)
+            && tokens
+                .get(i + 2)
+                .is_some_and(|t| t.eq_ignore_ascii_case(word))
+    };
+    let named = |len: usize, button: Button, pad_word: bool| {
+        Some(Named {
+            from: i,
+            to: i + len,
+            button,
+            pad_word,
+            stick: false,
+        })
+    };
+    match tokens[i].to_ascii_uppercase().as_str() {
+        "ARROW" if then(" ", "KEYS") => named(3, Button::Move, false),
+        "ARROWS" | "WASD" => named(1, Button::Move, false),
+        "D" if then("-", "PAD") => named(3, Button::Move, true),
+        "DPAD" => named(1, Button::Move, true),
+        "STICK" => Some(Named {
+            from: i,
+            to: i + 1,
+            button: Button::Move,
+            pad_word: true,
+            stick: true,
+        }),
+        "SPACE" | "SPACEBAR" => named(1, Button::A, false),
+        "ENTER" => named(1, Button::Start, false),
+        "START" => named(1, Button::Start, true),
+        "ESC" => named(1, Button::Pause, false),
+        _ => match tokens[i] {
+            "Z" => named(1, Button::A, false),
+            "X" => named(1, Button::B, false),
+            "A" => named(1, Button::A, true),
+            "B" => named(1, Button::B, true),
+            _ => None,
+        },
+    }
+}
+
+/// What `device` calls a named key, when that differs from what is written.
+/// A gamepad has no Start of its own (its Start button is the canon Pause),
+/// so `ENTER` stays as written there.
+fn pad_word(named: &Named, device: PromptDevice) -> Option<&'static str> {
+    use PromptDevice::{Gamepad, Keyboard, Touch};
+    match (device, named.button, named.pad_word) {
+        (Keyboard, ..) => None,
+        (Touch, Button::Move, true) if named.stick => Some("D-PAD"),
+        (_, _, true) => None,
+        (_, Button::Move, false) => Some("D-PAD"),
+        (_, Button::A, false) => Some("A"),
+        (_, Button::B, false) => Some("B"),
+        (Touch, Button::Start, false) => Some("START"),
+        (Gamepad, Button::Start, false) => None,
+        (Touch, Button::Pause, false) => Some("PAUSE"),
+        (Gamepad, Button::Pause, false) => Some("START"),
+    }
+}
+
+/// `D-PAD` in a line of capitals, `D-pad` in a sentence.
+fn cased(word: &str, sentence: bool) -> String {
+    if !sentence || word.len() == 1 {
+        return word.to_string();
+    }
+    let (head, tail) = word.split_at(1);
+    format!("{head}{}", tail.to_ascii_lowercase())
+}
+
+/// Whether what stands between two named keys says they are alternatives:
+/// `Z / SPACE`, `Z/A`, `Z or A`.
+fn joins(between: &[&str]) -> bool {
+    match between {
+        [gap] => gap.trim() == "/",
+        [a, or, b] => a.trim().is_empty() && b.trim().is_empty() && or.eq_ignore_ascii_case("or"),
+        _ => false,
+    }
+}
+
+/// A gap that separates the entries of a controls line: `  |  ` or two or
+/// more spaces.
+fn is_list_gap(gap: &str) -> bool {
+    gap.chars().all(|c| c == ' ' || c == '|') && (gap.contains('|') || gap.len() >= 2)
+}
+
+/// `text`, written for the keyboard, as `device` should read it:
+///
+/// * `ARROWS`, `WASD` and `ARROW KEYS` are `D-PAD`; `Z` and `SPACE` are `A`;
+///   `X` is `B`. On a touch screen `ENTER` is `START`, `ESC` is `PAUSE` and
+///   `STICK` is `D-PAD`; on a gamepad `ESC` is `START`.
+/// * Alternatives that now name one button collapse: `ARROWS / WASD`,
+///   `Z / SPACE` and `Z or A` each become one name.
+/// * An entry that now only repeats its button's label (`ESC: PAUSE` is
+///   `PAUSE: PAUSE` on the on-screen pad) is dropped from a controls line.
+///
+/// A line with a lower-case letter gets `D-pad`, `Start`, `Pause`. Words are
+/// whole words; `Z`, `X`, `A` and `B` count only as capitals. The keyboard
+/// gets the text unchanged.
+pub fn name_keys(text: &str, device: PromptDevice) -> String {
+    if device == PromptDevice::Keyboard {
+        return text.to_string();
+    }
+    let tokens = words_and_gaps(text);
+    let sentence = text.chars().any(|c| c.is_ascii_lowercase());
+    let mut out: Vec<Option<String>> = tokens.iter().map(|t| Some((*t).to_string())).collect();
+
+    // 1. Rename every key this device calls something else.
+    let mut found: Vec<(Named, String, bool)> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some(named) = is_word(tokens[i]).then(|| named_at(&tokens, i)).flatten() else {
+            i += 1;
+            continue;
+        };
+        let renamed = pad_word(&named, device).map(|word| cased(word, sentence));
+        let shown = renamed
+            .clone()
+            .unwrap_or_else(|| tokens[named.from..named.to].concat());
+        if let Some(word) = &renamed {
+            out[named.from] = Some(word.clone());
+            for token in &mut out[named.from + 1..named.to] {
+                *token = None;
+            }
+        }
+        found.push((named, shown, renamed.is_some()));
+        i = named.to;
+    }
+
+    // 2. One name for one button.
+    let mut kept: Option<(usize, usize)> = None; // (index in `found`, end of its run)
+    for k in 0..found.len() {
+        if let Some((p, run_end)) = kept {
+            let (a, b) = (&found[p], &found[k]);
+            if (a.2 || b.2) && a.1.eq_ignore_ascii_case(&b.1) && joins(&tokens[run_end..b.0.from]) {
+                for token in &mut out[run_end..b.0.to] {
+                    *token = None;
+                }
+                kept = Some((p, b.0.to));
+                continue;
+            }
+        }
+        kept = Some((k, found[k].0.to));
+    }
+
+    // 3. Drop an entry that only repeats its button's label.
+    let live = |out: &[Option<String>], from: usize| (from..out.len()).find(|&j| out[j].is_some());
+    let live_before =
+        |out: &[Option<String>], before: usize| (0..before).rev().find(|&j| out[j].is_some());
+    for (named, shown, renamed) in &found {
+        if !renamed || out[named.from].is_none() {
+            continue;
+        }
+        let Some(colon) = live(&out, named.to) else {
+            continue;
+        };
+        let is_colon = out[colon]
+            .as_deref()
+            .is_some_and(|g| g.starts_with(':') && g[1..].trim().is_empty());
+        let Some(label) = live(&out, colon + 1) else {
+            continue;
+        };
+        if !is_colon
+            || !out[label]
+                .as_deref()
+                .is_some_and(|w| w.eq_ignore_ascii_case(shown))
+        {
+            continue;
+        }
+        // Take it out of a list only, with the gap on one side of it (the
+        // list part of that gap: `!  ` keeps its `!`), never the whole line.
+        let before = live_before(&out, named.from);
+        let after = live(&out, label + 1);
+        let cut_before = before.and_then(|j| {
+            let gap = out[j].as_deref().unwrap_or_default();
+            let head = gap.trim_end_matches([' ', '|']);
+            is_list_gap(&gap[head.len()..]).then(|| (j, head.to_string()))
+        });
+        let cut_after = after.and_then(|j| {
+            let gap = out[j].as_deref().unwrap_or_default();
+            let tail = gap.trim_start_matches([' ', '|']);
+            is_list_gap(&gap[..gap.len() - tail.len()]).then(|| (j, tail.to_string()))
+        });
+        let fenced =
+            (before.is_none() || cut_before.is_some()) && (after.is_none() || cut_after.is_some());
+        let Some((gap, rest)) = cut_before.or(cut_after).filter(|_| fenced) else {
+            continue;
+        };
+        for token in &mut out[named.from..=label] {
+            *token = None;
+        }
+        out[gap] = (!rest.is_empty()).then_some(rest);
+    }
+
+    out.into_iter().flatten().collect()
+}
+
+/// The longest of `written`'s wordings (keyboard, touch, gamepad): what a
+/// tagged line is sized on, `BODY.fitted(&widest_key_copy(TEXT), max)`, so it
+/// fits whichever device names its keys. Most lines get shorter on a pad;
+/// `ESC` grows (`PAUSE` on touch, `START` on a gamepad).
+pub fn widest_key_copy(written: &str) -> String {
+    [PromptDevice::Touch, PromptDevice::Gamepad]
+        .into_iter()
+        .map(|device| name_keys(written, device))
+        .fold(written.to_string(), |widest, named| {
+            if named.chars().count() > widest.chars().count() {
+                named
+            } else {
+                widest
+            }
+        })
+}
+
+/// What a [`KeyCopy`] should show now: `Some` when the text must change.
+/// `current` is what the text holds; anything other than what the component
+/// last showed is the game's new wording.
+fn key_copy_update(copy: &mut KeyCopy, current: &str, device: PromptDevice) -> Option<String> {
+    if copy.device == Some(device) && current == copy.shown {
+        return None;
+    }
+    if current != copy.shown {
+        copy.written = current.to_string();
+    }
+    copy.shown = name_keys(&copy.written, device);
+    copy.device = Some(device);
+    (current != copy.shown).then(|| copy.shown.clone())
+}
+
+/// Rewrites every [`KeyCopy`] for the current device. Does nothing (and
+/// allocates nothing) on a frame where neither the device nor a text changed.
+pub fn name_key_copy(
+    device: Res<PromptDevice>,
+    mut texts: Query<(&mut Text, &mut KeyCopy), Without<Text2d>>,
+    mut texts_2d: Query<(&mut Text2d, &mut KeyCopy), Without<Text>>,
+) {
+    for (mut text, mut copy) in &mut texts {
+        if let Some(named) = key_copy_update(copy.bypass_change_detection(), &text.0, *device) {
+            text.0 = named;
+        }
+    }
+    for (mut text, mut copy) in &mut texts_2d {
+        if let Some(named) = key_copy_update(copy.bypass_change_detection(), &text.0, *device) {
+            text.0 = named;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
 
@@ -449,7 +769,10 @@ impl Plugin for FirstPlayPlugin {
                 (collect_menu_input, detect_device).after(gamebient_input::input::collect_input),
             )
             // After `LookSet`: a look change rewrites a prompt's text there.
-            .add_systems(PostUpdate, name_prompts.after(crate::look::LookSet));
+            .add_systems(
+                PostUpdate,
+                (name_prompts, name_key_copy).after(crate::look::LookSet),
+            );
     }
 }
 
@@ -703,5 +1026,202 @@ mod tests {
         app.insert_resource(PromptDevice::Keyboard);
         app.update();
         assert_eq!(text(&app, prompt), "PRESS ENTER TO PLAY");
+    }
+
+    #[test]
+    fn the_keyboard_reads_copy_as_written() {
+        for text in [
+            "Arrows / WASD: Move  |  Z: A  X: B  |  Esc: Pause",
+            "ESC: RESUME",
+            "",
+        ] {
+            assert_eq!(name_keys(text, PromptDevice::Keyboard), text);
+        }
+    }
+
+    /// Real controls lines from the fleet, as a phone should read them.
+    #[test]
+    fn a_touch_screen_reads_the_pads_buttons() {
+        let touch = |text| name_keys(text, PromptDevice::Touch);
+        assert_eq!(
+            touch("ARROWS / WASD: MOVE  |  Z: DELIVER  |  X: DUMP  |  ESC: PAUSE"),
+            "D-PAD: MOVE  |  A: DELIVER  |  B: DUMP"
+        );
+        assert_eq!(
+            touch("Arrows / WASD: Swim  |  Z (hold): Jaws  X: Dash  |  Esc: Pause"),
+            "D-pad: Swim  |  A (hold): Jaws  B: Dash"
+        );
+        assert_eq!(
+            touch("ARROWS: PICK  Z: SEND  X: THANKS!  ESC: PAUSE"),
+            "D-PAD: PICK  A: SEND  B: THANKS!"
+        );
+        assert_eq!(
+            touch("Z / SPACE: RIP  |  LEFT / DOWN / RIGHT: GRADE  |  ESC: PAUSE"),
+            "A: RIP  |  LEFT / DOWN / RIGHT: GRADE"
+        );
+        assert_eq!(
+            touch("A: FART   B: HOLD IT IN   STICK: STEER   ESC: PAUSE"),
+            "A: FART   B: HOLD IT IN   D-PAD: STEER"
+        );
+        assert_eq!(
+            touch("ARROWS / WASD / D-PAD: STEP ON THE BEAT  |  ESC: PAUSE"),
+            "D-PAD: STEP ON THE BEAT"
+        );
+        assert_eq!(touch("ESC: RESUME"), "PAUSE: RESUME");
+        assert_eq!(touch("ENTER: QUIT TO TITLE"), "START: QUIT TO TITLE");
+        assert_eq!(touch("X / ESC - CLOSE"), "B / PAUSE - CLOSE");
+        assert_eq!(touch("[Z] FLASH READY"), "[A] FLASH READY");
+        assert_eq!(touch("MASH Z!"), "MASH A!");
+    }
+
+    #[test]
+    fn sentences_keep_their_case_and_their_other_words() {
+        let touch = |text| name_keys(text, PromptDevice::Touch);
+        assert_eq!(
+            touch("Arrows / WASD to move. Drive under a lean to save the stack."),
+            "D-pad to move. Drive under a lean to save the stack."
+        );
+        assert_eq!(
+            touch("Hold Z to unhinge your jaws - an open mouth drags. X dashes."),
+            "Hold A to unhinge your jaws - an open mouth drags. B dashes."
+        );
+        assert_eq!(
+            touch("WASD / arrows. SPACE is your escape jet;\nSwim Burst upgrades it."),
+            "D-pad. A is your escape jet;\nSwim Burst upgrades it."
+        );
+        assert_eq!(
+            touch("Z or A         SEND IT"),
+            "A         SEND IT",
+            "a key and its own button are one name"
+        );
+        assert_eq!(
+            touch("Z or Left: Left Flipper  |  X or Right: Right Flipper"),
+            "A or Left: Left Flipper  |  B or Right: Right Flipper"
+        );
+        // Not keys: a lower-case letter, a word that merely contains one,
+        // the article in a line of capitals.
+        for text in ["2 x 3", "ENTERPRISE", "HOLD THE LINE", "A BIG SCORE: A LOT"] {
+            assert_eq!(touch(text), text);
+        }
+        assert_eq!(
+            touch("HOLD Z: DOCUMENT A CRIME"),
+            "HOLD A: DOCUMENT A CRIME"
+        );
+    }
+
+    #[test]
+    fn a_gamepad_reads_its_own_buttons() {
+        let pad = |text| name_keys(text, PromptDevice::Gamepad);
+        assert_eq!(
+            pad("ARROWS / WASD: MOVE  |  Z: DELIVER  |  X: DUMP  |  ESC: PAUSE"),
+            "D-PAD: MOVE  |  A: DELIVER  |  B: DUMP  |  START: PAUSE"
+        );
+        assert_eq!(pad("ESC: RESUME"), "START: RESUME");
+        // No gamepad button is the canon Start, so ENTER stays as written.
+        assert_eq!(pad("ENTER: QUIT TO TITLE"), "ENTER: QUIT TO TITLE");
+        assert_eq!(pad("MOVE ARROWS/STICK"), "MOVE D-PAD/STICK");
+        assert_eq!(pad("STICK: STEER"), "STICK: STEER");
+    }
+
+    #[test]
+    fn an_entry_that_repeats_its_label_leaves_a_list_cleanly() {
+        let touch = |text| name_keys(text, PromptDevice::Touch);
+        assert_eq!(touch("ESC: PAUSE  |  ARROWS: MOVE"), "D-PAD: MOVE");
+        assert_eq!(
+            touch("Z: FIRE  |  ESC: PAUSE  |  X: SWAP"),
+            "A: FIRE  |  B: SWAP"
+        );
+        assert_eq!(
+            touch("Arrows / WASD: Move  |  Z: A  X: B  |  Esc: Pause"),
+            "D-pad: Move"
+        );
+        // Never the whole line, and never out of a sentence.
+        assert_eq!(touch("ESC: PAUSE"), "PAUSE: PAUSE");
+        assert_eq!(
+            touch("Press ESC: pause the game"),
+            "Press Pause: pause the game"
+        );
+    }
+
+    /// A fitted line is sized on its longest wording. Only `ESC` grows.
+    #[test]
+    fn the_widest_wording_is_the_one_a_line_is_fitted_on() {
+        let shrinks = "Arrows / WASD: Move  |  Z: A  X: B  |  Esc: Pause";
+        assert_eq!(widest_key_copy(shrinks), shrinks);
+        assert_eq!(widest_key_copy("NO KEYS HERE"), "NO KEYS HERE");
+        // A gamepad's START: PAUSE is longer than ESC: PAUSE.
+        assert_eq!(
+            widest_key_copy("ARROWS: AIM  |  Z: FIRE  |  ESC: PAUSE"),
+            "D-PAD: AIM  |  A: FIRE  |  START: PAUSE"
+        );
+        assert_eq!(widest_key_copy("ESC: RESUME"), "PAUSE: RESUME");
+        for text in [shrinks, "ESC: RESUME", "ARROWS: AIM  |  ESC: PAUSE"] {
+            let room = widest_key_copy(text).chars().count();
+            for device in [
+                PromptDevice::Keyboard,
+                PromptDevice::Touch,
+                PromptDevice::Gamepad,
+            ] {
+                assert!(name_keys(text, device).chars().count() <= room);
+            }
+        }
+    }
+
+    #[test]
+    fn key_copy_follows_the_device_and_a_rewritten_text() {
+        let mut app = App::new();
+        app.insert_resource(PromptDevice::Touch)
+            .add_systems(Update, name_key_copy);
+        let hint = app
+            .world_mut()
+            .spawn((Text::new("ESC: RESUME"), KeyCopy::default()))
+            .id();
+        let world_hint = app
+            .world_mut()
+            .spawn((Text2d::new("MASH Z!"), KeyCopy::default()))
+            .id();
+        let plain = app.world_mut().spawn(Text::new("ESC: RESUME")).id();
+        let text = |app: &App, e| app.world().get::<Text>(e).unwrap().0.clone();
+        app.update();
+        assert_eq!(text(&app, hint), "PAUSE: RESUME");
+        assert_eq!(app.world().get::<Text2d>(world_hint).unwrap().0, "MASH A!");
+        assert_eq!(text(&app, plain), "ESC: RESUME", "not tagged");
+
+        // The player picks up a keyboard: back to what was written.
+        app.insert_resource(PromptDevice::Keyboard);
+        app.update();
+        assert_eq!(text(&app, hint), "ESC: RESUME");
+
+        // A Look Pack rewrites the string: that is the new wording.
+        app.insert_resource(PromptDevice::Touch);
+        app.update();
+        app.world_mut().get_mut::<Text>(hint).unwrap().0 = "ESC: BACK TO WORK".into();
+        app.update();
+        assert_eq!(text(&app, hint), "PAUSE: BACK TO WORK");
+        app.insert_resource(PromptDevice::Gamepad);
+        app.update();
+        assert_eq!(text(&app, hint), "START: BACK TO WORK");
+    }
+
+    /// A settled text is left alone, so it is not laid out again each frame.
+    #[test]
+    fn a_settled_key_copy_is_not_touched() {
+        let mut copy = KeyCopy::default();
+        let first = key_copy_update(&mut copy, "Z: FIRE", PromptDevice::Touch);
+        assert_eq!(first.as_deref(), Some("A: FIRE"));
+        assert_eq!(
+            key_copy_update(&mut copy, "A: FIRE", PromptDevice::Touch),
+            None
+        );
+        // Keyboard copy on a keyboard never changes.
+        let mut copy = KeyCopy::default();
+        assert_eq!(
+            key_copy_update(&mut copy, "Z: FIRE", PromptDevice::Keyboard),
+            None
+        );
+        assert_eq!(
+            key_copy_update(&mut copy, "Z: FIRE", PromptDevice::Keyboard),
+            None
+        );
     }
 }
