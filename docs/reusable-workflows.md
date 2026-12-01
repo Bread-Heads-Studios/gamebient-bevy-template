@@ -42,13 +42,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-ci.yml@workflows-v1
+    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-ci.yml@workflows-v2
     with:
       runner: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
 ```
 
 `deploy.yml` and `release.yml` are in `tools/caller-workflows/` and call
-`game-deploy.yml@workflows-v1` and `game-release.yml@workflows-v1`.
+`game-deploy.yml@workflows-v2` and `game-release.yml@workflows-v2`.
 
 ### Inputs
 
@@ -65,13 +65,23 @@ skips the job), `runner`, `timeout_minutes` (45); secret `VERCEL_TOKEN` via
 (file prefix package.sh uses, default `binary`; BeerPong: `binary: table_titans`,
 `artifact_name: table-titans`), `kiosk_manifest` (Gravestone Gauntlet: true).
 
+Optional pieces are skipped, not failed: the shellcheck step ignores
+`.claude/hooks/` when the game has none, and the extreme-content step runs only
+when the game has the editor content kit (`src/game/content/saved.rs` exists,
+checked with `hashFiles`). That guard is automatic rather than an input because
+the kit's presence is a fact about the repo, so a per-game `extreme_content_check`
+setting could only drift from it (new games from the template have the kit and
+keep the check with no configuration). A game that has the kit but is missing
+a piece the script edits still fails loudly. `tools/test_game_size.sh` accepts
+any sanctioned `src/display.rs` size (960x720, 720x720, 720x960, or legacy 1280x720).
+
 A game needs `tools/wasm-bindgen-version.sh`, `rust-toolchain.toml` and the
 `tools/test_*.sh` scripts the CI workflow runs. A game missing one fails loudly:
 that is a missed template rollout, not something to skip.
 
 ## Bumping the tag
 
-In each game, change `@workflows-v1` to the new tag in all three caller files
+In each game, change `@workflows-v2` to the new tag in all three caller files
 (or leave it alone for compatible changes: see the release process). One PR per
 game.
 
@@ -82,7 +92,7 @@ Add it to the caller file next to `check`; it is ordinary workflow YAML:
 ```yaml
 jobs:
   check:
-    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-ci.yml@workflows-v1
+    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-ci.yml@workflows-v2
     with:
       runner: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
   my-extra:
@@ -98,10 +108,15 @@ For a one-liner after the standard tests use `extra_test_commands` instead.
 
 1. Merge the workflow change to template `main`; the template's CI ran it.
 2. Compatible change (new optional input with a default, a fix): move the
-   floating major tag: `git tag -f workflows-v1 <sha> && git push -f origin workflows-v1`.
+   floating major tag: `git tag -f workflows-vN <sha> && git push -f origin workflows-vN`.
    Games pick it up on their next run. Pushing tags is a deliberate owner step.
 3. Breaking change (removed or renamed input, new required input or secret):
-   create `workflows-v2`, then one PR per game moves the caller files.
+   create the next tag (`workflows-v2`, then `-v3`), then one PR per game moves
+   the caller files.
+   `workflows-v2` is a fresh tag, not a move of `workflows-v1`: it makes the CI
+   fixes below (they change what runs in games already pinned to v1) and leaves
+   v1 untouched. Push it right after the PR merges: `git tag workflows-v2 <merge-sha>
+   && git push origin workflows-v2`.
 4. For a risky change, test first from a game branch with `@<branch>` or a
    full SHA, which is also the safest pin if you want immutability.
 
