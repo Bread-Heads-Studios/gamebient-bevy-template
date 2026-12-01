@@ -26,6 +26,9 @@ run_case() { # run_case <label> <git|nogit>
     check "$label: no *.gxbak files left" test -z "$(find "$t" -name '*.gxbak')"
     check "$label: no template token remains" no_tokens "$t"
     check "$label: init-game.sh removed itself" test ! -e "$t/init-game.sh"
+    check "$label: ci.yml calls the remote reusable workflow" grep -q 'game-ci.yml@workflows-v1' "$t/.github/workflows/ci.yml"
+    check "$label: release caller names the new binary" grep -q 'binary: test-game' "$t/.github/workflows/release.yml"
+    check "$label: reusable workflows and caller staging removed" test ! -e "$t/.github/workflows/game-ci.yml" -a ! -e "$t/tools/caller-workflows"
     rm -rf "$t"
 }
 run_case "find fallback" nogit

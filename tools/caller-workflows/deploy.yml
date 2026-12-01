@@ -1,0 +1,34 @@
+name: Deploy
+
+# Builds the web bundle in game-deploy.yml and uploads it to Vercel prebuilt.
+# Pushes to main deploy to production; run this workflow from the Actions tab
+# on any branch for a preview (production unticked).
+#
+# Needs, per repo: secret VERCEL_TOKEN, variables VERCEL_ORG_ID and
+# VERCEL_PROJECT_ID (org-level secret/variable work too). Without
+# VERCEL_PROJECT_ID the job is skipped, not failed.
+on:
+  push:
+    branches: [main]
+    paths: ['**', '!docs/**']
+  workflow_dispatch:
+    inputs:
+      production:
+        description: Deploy to production (unticked = preview URL)
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-deploy.yml@workflows-v1
+    with:
+      runner: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
+      production: ${{ github.event_name == 'push' || inputs.production }}
+      # Passed explicitly: the docs do not say whose `vars` a called workflow sees.
+      vercel_org_id: ${{ vars.VERCEL_ORG_ID }}
+      vercel_project_id: ${{ vars.VERCEL_PROJECT_ID }}
+    secrets: inherit

@@ -1,0 +1,189 @@
+name: Game CI (reusable)
+
+# Reusable CI for every Gamebient game repo (and the template itself).
+# Games call this with a short caller file; see docs/reusable-workflows.md.
+#
+# What stays in the CALLER (reusable workflows cannot own these):
+#   - `on:` triggers and path filters
+#   - `concurrency:` (a called workflow inherits the caller's github.workflow,
+#     so a matching group here would cancel the caller)
+#   - `permissions:` (the called workflow can only downgrade the caller's)
+#   - the runner choice: the caller reads `vars.GX_RUNNER` and passes it in
+#     as `runner` (see the `vars` note in docs/reusable-workflows.md)
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          runs-on value: a single label ("gx-validator", "ubuntu-latest") or a
+          JSON array of labels ('["self-hosted","linux"]'). The caller passes
+          its GX_RUNNER repo variable (or ubuntu-latest when unset), so deleting
+          the variable falls back to GitHub-hosted runners.
+        type: string
+        default: ubuntu-latest
+      timeout_minutes:
+        description: >-
+          Cap on the job. 75 because a cold-cache run builds the test graph
+          three times (here, then twice more in the extreme-content scratch
+          copy).
+        type: number
+        default: 75
+      cutter_test_modules:
+        description: Space-separated unittest modules run from tools/ (a game with more tool tests adds them here).
+        type: string
+        default: test_cut_clips
+      look_2d_check:
+        description: >-
+          Run tools/test_look_2d.sh (src/look/ must compile without bevy_pbr).
+          Set false for a 3D game that uses bevy_pbr (Voidrunner).
+        type: boolean
+        default: true
+      extra_test_commands:
+        description: >-
+          Optional shell commands run after the standard tests, in the repo
+          root, with `bash -e`. For one-off game-specific checks; anything
+          bigger belongs in a caller-side job (docs/reusable-workflows.md).
+        type: string
+        default: ''
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: fmt · clippy · test
+    # A push to main that lands a PR already ran this job on the PR, so skip
+    # it: merge commits start "Merge pull request #", squash commits end
+    # "(#N)". A skipped job bills no runner minutes. Direct pushes still run.
+    # (The github context in a called workflow is the caller's.)
+    if: >-
+      github.event_name != 'push' ||
+      !(startsWith(github.event.head_commit.message, 'Merge pull request #') ||
+        contains(github.event.head_commit.message, ' (#'))
+    # A plain label, or a JSON array when the input starts with "[".
+    runs-on: ${{ startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner }}
+    # Cap a hung job; GitHub's default is 6 h of billed minutes.
+    timeout-minutes: ${{ inputs.timeout_minutes }}
+    # Strict gate: deny plain rustc warnings here too (unused imports, etc.).
+    # Scoped to this job; the wasm bundle is built (warning-tolerant) by
+    # game-deploy.yml on pushes to main, which runs the replay gate in build_web.sh.
+    env:
+      RUSTFLAGS: -D warnings
+      # Debug info, not code, is what fills a runner's disk here. Five Bevy
+      # test binaries (lib, playtest, selftest, archetype_order,
+      # windowed_shape) carry it twice over — once in the rlib graph, once
+      # per binary — and the failure it produces is not an out-of-disk
+      # message but
+      #   collect2: fatal error: ld terminated with signal 7 [Bus error]
+      # in the middle of rust-lld, with the linker politely asking for an
+      # llvm-project bug report. Measured on Dough.io: the
+      # --all-targets --all-features target dir is 12 GB with debug info and
+      # 2.0 GB without, test binaries 140 MB against 50 MB, and the suite
+      # passes identically. Set here rather than in Cargo.toml so local
+      # debugging keeps its symbols.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      # In a called workflow this checks out the CALLER's repo and ref.
+      - uses: actions/checkout@v4
+
+      # First, so a script error fails in seconds rather than after the
+      # build. ubuntu-latest ships shellcheck; the self-hosted image too.
+      - name: shellcheck
+        run: shellcheck tools/*.sh build_web.sh install.sh .claude/hooks/*.sh
+
+      # Self-hosted: checkout's `git clean` wipes target/, so point it at the
+      # runner's build cache, which survives between runs. The scripts hardcode
+      # target/ paths, hence a symlink, not CARGO_TARGET_DIR. The marker file
+      # tells the runner's cache trimmer this directory is in use.
+      - name: Persistent target dir (self-hosted)
+        if: runner.environment == 'self-hosted'
+        run: |
+          dir="$HOME/gx-target/${{ github.event.repository.name }}/ci-${{ github.job }}"
+          mkdir -p "$dir"
+          touch "$dir/.gx-last-used"
+          ln -sfn "$dir" target
+
+      # Bevy's native build links against ALSA, libudev and the Linux
+      # windowing stack (wayland/x11 features are enabled for non-wasm targets).
+      # The self-hosted runner image has these preinstalled, and no sudo.
+      - name: Install Linux build dependencies
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
+
+      # rust-toolchain.toml is the one place the Rust version lives.
+      - name: Read pinned Rust version
+        id: rust
+        run: echo "channel=$(sed -n 's/^channel *= *"\(.*\)".*/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.rust.outputs.channel }}
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Test
+        run: cargo test --all-targets --all-features
+
+      - name: Cutter tests
+        working-directory: tools
+        env:
+          MODULES: ${{ inputs.cutter_test_modules }}
+        run: |
+          # Word splitting of $MODULES is the point: one argument per module.
+          # shellcheck disable=SC2086
+          python3 -m unittest $MODULES -v
+
+      # The content kit's promise: a data save to content/ (every tunable at
+      # its max, then its min; one Thing moved and one removed) never fails
+      # `cargo test`. Builds a scratch copy in target/extreme-content.
+      - name: Extreme content tests
+        run: tools/test_extreme_content.sh
+
+      # Exercises the web fetch path: a 100-byte threshold pushes every
+      # built-in Look Pack into FETCHABLE, so the generator's fetchable
+      # branch and look::fetch compile for wasm. Type-check only, cheap.
+      - name: Check web Look Pack fetch path
+        run: GX_WEB_EMBED_MAX=100 cargo check --target wasm32-unknown-unknown
+
+      # src/look/ in a 2D game: a scratch crate with the fleet's smallest 2D
+      # Bevy feature set (no bevy_pbr in the graph, asserted) and the
+      # gx_look_no_pbr cfg, under clippy -D warnings. The template keeps
+      # pbr, so nothing else here would catch a pbr-only use in src/look/.
+      - name: Look Packs without bevy_pbr (2D games)
+        if: inputs.look_2d_check
+        run: tools/test_look_2d.sh
+
+      - name: Entitlement middleware tests
+        run: node --test tools/test_entitlement.mjs
+
+      - name: Game size tests
+        run: tools/test_game_size.sh
+
+      # Template repo only: the lint asserts the template's own
+      # assets/info.json and docs (no "marquee" / "bezel" keys, for one),
+      # so it fails in a game the day the game gets its own marquee and
+      # bezel. `github.repository` is the caller's repo.
+      - name: Stale-size lint
+        if: github.repository == 'Bread-Heads-Studios/gamebient-bevy-template'
+        run: tools/test_aspect_docs.sh
+
+      - name: wasm-bindgen version script tests
+        run: tools/test_wasm_bindgen_version.sh
+
+      - name: Game-specific extra tests
+        if: inputs.extra_test_commands != ''
+        env:
+          EXTRA: ${{ inputs.extra_test_commands }}
+        run: bash -e -c "$EXTRA"

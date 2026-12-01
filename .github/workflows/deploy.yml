@@ -1,14 +1,8 @@
 name: Deploy
 
-# Builds the web bundle here and uploads it to Vercel prebuilt. Vercel's own
-# Git builds are off (vercel.json `git.deploymentEnabled: false`): a GitHub
-# runner with a warm rust-cache builds both bundles + the verifier in ~10 min
-# at $0.006/min, where a cold Vercel build machine paid per CPU-minute and
-# never kept a cargo cache. build_web.sh ends with the replay fixture gate, so
-# a determinism break stops the deploy and production keeps the last good one.
-#
-# Pushes to main deploy to production. Previews are on demand: run this
-# workflow from the Actions tab on any branch (production unticked).
+# Builds the web bundle in game-deploy.yml and uploads it to Vercel prebuilt.
+# Pushes to main deploy to production; run this workflow from the Actions tab
+# on any branch for a preview (production unticked).
 #
 # Needs, per repo: secret VERCEL_TOKEN, variables VERCEL_ORG_ID and
 # VERCEL_PROJECT_ID (org-level secret/variable work too). Without
@@ -28,89 +22,13 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   deploy:
-    name: build + deploy (Vercel prebuilt)
-    if: vars.VERCEL_PROJECT_ID != ''
-    # Repo variable GX_RUNNER names a self-hosted runner label; unset (or
-    # deleted when that machine is down) falls back to a GitHub-hosted runner.
-    runs-on: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
-    # Cap a hung job; GitHub's default is 6 h of billed minutes.
-    timeout-minutes: 45
-    env:
-      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      # fetch-cartridge.sh reads the latest release of this repo (non-fatal).
-      GH_TOKEN: ${{ github.token }}
-      PROD: ${{ github.event_name == 'push' || inputs.production }}
-    steps:
-      - uses: actions/checkout@v4
-
-      # Self-hosted: checkout's `git clean` wipes target/, so point it at the
-      # runner's build cache, which survives between runs. The scripts hardcode
-      # target/ paths, hence a symlink, not CARGO_TARGET_DIR. The marker file
-      # tells the runner's cache trimmer this directory is in use.
-      - name: Persistent target dir (self-hosted)
-        if: runner.environment == 'self-hosted'
-        run: |
-          dir="$HOME/gx-target/${{ github.event.repository.name }}/deploy-${{ github.job }}"
-          mkdir -p "$dir"
-          touch "$dir/.gx-last-used"
-          ln -sfn "$dir" target
-
-      # rust-toolchain.toml is the one place the Rust version lives.
-      - name: Read pinned Rust version
-        id: rust
-        run: echo "channel=$(sed -n 's/^channel *= *"\(.*\)".*/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
-
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ steps.rust.outputs.channel }}
-          targets: wasm32-unknown-unknown
-
-      - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
-        with:
-          key: wasm
-
-      # Derived from the wasm-bindgen *library* version in Cargo.lock. A CLI/lib
-      # version skew produces a bundle that fails to load at runtime.
-      - name: Read wasm-bindgen version
-        id: wbg
-        run: echo "version=$(tools/wasm-bindgen-version.sh)" >> "$GITHUB_OUTPUT"
-
-      - name: Install wasm-bindgen-cli
-        uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen-cli@${{ steps.wbg.outputs.version }}
-
-      # The self-hosted runner image has these preinstalled, and no sudo.
-      - name: Install binaryen (wasm-opt)
-        if: runner.environment == 'github-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binaryen
-
-      # The replay gate's verifier require()s an ESM snippet: Node >= 22.12.
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install Vercel CLI
-        run: npm install -g vercel@64
-
-      - name: Pull Vercel project settings
-        run: vercel pull --yes --environment="$([ "$PROD" = true ] && echo production || echo preview)" --token "$VERCEL_TOKEN"
-
-      # Runs vercel.json's installCommand (install.sh, a no-op once the tools
-      # above are present) and buildCommand (build_web.sh), and compiles
-      # middleware.ts, into .vercel/output.
-      - name: Build
-        run: vercel build $([ "$PROD" = true ] && echo --prod) --token "$VERCEL_TOKEN"
-
-      - name: Deploy
-        run: vercel deploy --prebuilt $([ "$PROD" = true ] && echo --prod) --token "$VERCEL_TOKEN"
+    uses: ./.github/workflows/game-deploy.yml
+    with:
+      runner: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
+      production: ${{ github.event_name == 'push' || inputs.production }}
+      # Passed explicitly: the docs do not say whose `vars` a called workflow sees.
+      vercel_org_id: ${{ vars.VERCEL_ORG_ID }}
+      vercel_project_id: ${{ vars.VERCEL_PROJECT_ID }}
+    secrets: inherit
