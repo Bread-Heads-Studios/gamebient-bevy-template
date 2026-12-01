@@ -191,6 +191,10 @@ snapshot_as_git_baseline() {
   (cd "$src" && git ls-files -z --cached --others --exclude-standard) \
     | tar -C "$src" --null -T - -cf - \
     | tar -C "$dst" -xf -
+  # The template's ci.yml and release.yml are thin callers of the reusable
+  # workflows; the rollout script patches the INLINED shape older games still
+  # have, so the copy gets the legacy shape (tools/testdata/legacy-workflows).
+  cp "$TEMPLATE/tools/testdata/legacy-workflows/ci.yml" "$TEMPLATE/tools/testdata/legacy-workflows/release.yml" "$dst/.github/workflows/"
   (
     cd "$dst"
     git init -q
@@ -963,7 +967,7 @@ rm -f "$COPY_J/.github/workflows/ci.yml.bak"
 grep -q 'cancel-in-progress: false' "$COPY_J/.github/workflows/ci.yml" \
   || fail "(j) setup: the one-line ci.yml change did not take"
 
-bash "$TEMPLATE/tools/rollout-replay.sh" --upgrade "$COPY_J" >"$SCRATCH_ROOT/j-output.txt" 2>&1
+GX_ROLLOUT_WF_DIR="$TEMPLATE/tools/testdata/legacy-workflows" bash "$TEMPLATE/tools/rollout-replay.sh" --upgrade "$COPY_J" >"$SCRATCH_ROOT/j-output.txt" 2>&1
 cat "$SCRATCH_ROOT/j-output.txt"
 
 grep -q "HAND EDIT (advisory): .github/workflows/ci.yml differs from the template" \
@@ -981,7 +985,7 @@ pass "(j) a one-line workflow drift prints an advisory naming the file, the line
 
 COPY_J2="$SCRATCH_ROOT/template-copy-j2"
 snapshot_as_git_baseline "$TEMPLATE" "$COPY_J2"
-bash "$TEMPLATE/tools/rollout-replay.sh" --upgrade "$COPY_J2" >"$SCRATCH_ROOT/j2-output.txt" 2>&1
+GX_ROLLOUT_WF_DIR="$TEMPLATE/tools/testdata/legacy-workflows" bash "$TEMPLATE/tools/rollout-replay.sh" --upgrade "$COPY_J2" >"$SCRATCH_ROOT/j2-output.txt" 2>&1
 cat "$SCRATCH_ROOT/j2-output.txt"
 
 if grep -q "differs from the template in" "$SCRATCH_ROOT/j2-output.txt"; then
@@ -1173,7 +1177,7 @@ grep -q '^        run: cargo test --all-targets --all-features$' "$COPY_N/.githu
 N_COUNT="$(grep -c 'cargo test --all-targets --all-features' "$COPY_N/.github/workflows/ci.yml")"
 [ "$N_COUNT" -eq 1 ] || fail "(n) the Test step appears $N_COUNT times after the rewrite"
 bash "$TEMPLATE/tools/rollout-replay.sh" "$COPY_N" >"$SCRATCH_ROOT/n-output-2.txt" 2>&1
-cmp -s "$TEMPLATE/.github/workflows/ci.yml" "$COPY_N/.github/workflows/ci.yml" \
+cmp -s "$TEMPLATE/tools/testdata/legacy-workflows/ci.yml" "$COPY_N/.github/workflows/ci.yml" \
   || fail "(n) ci.yml after the rewrite is not byte-identical to the template's (or a second run changed it again)"
 pass "(n) the Test step becomes 'cargo test --all-targets --all-features', idempotently"
 
@@ -1387,7 +1391,7 @@ bash "$TEMPLATE/tools/rollout-replay.sh" "$COPY_R" >"$SCRATCH_ROOT/r-output.txt"
   || fail "(r) a first rollout did not add the Cutter tests step for a game that ships tools/test_cut_clips.py"
 grep -q 'run: python3 -m unittest test_cut_clips -v' "$COPY_R/.github/workflows/ci.yml" \
   || fail "(r) the Cutter tests step was added without its run: line"
-cmp -s "$TEMPLATE/.github/workflows/ci.yml" "$COPY_R/.github/workflows/ci.yml" \
+cmp -s "$TEMPLATE/tools/testdata/legacy-workflows/ci.yml" "$COPY_R/.github/workflows/ci.yml" \
   || fail "(r) the rebuilt ci.yml is not byte-identical to the template's (wrong place or wrong indentation)"
 pass "(r) a missing Cutter tests step is inserted after the Test step, byte-identical to the template's"
 
