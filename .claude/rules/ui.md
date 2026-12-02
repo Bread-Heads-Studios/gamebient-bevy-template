@@ -20,7 +20,9 @@ shape" in `docs/conventions.md`.
   games verbatim. Change them here only if every game should get the change.
 - Menu screens read `first_play::MenuInput` and act through
   `confirm_into`; never `GameInput` behind `fade.is_idle()`. A prompt is
-  written `PRESS ENTER ...` and tagged `ButtonPrompt`. See "The path to
-  first play" in `AGENTS.md`.
+  written `PRESS ENTER ...` and tagged `ButtonPrompt`. Any other line that
+  names a key (`Z`, `ARROWS`, `ESC`) is written for the keyboard and tagged
+  `KeyCopy::default()`, so a phone reads `A`, `D-PAD`, `PAUSE`. See "The
+  path to first play" in `AGENTS.md`.
 - The title settles by t = 1.0 s (autopilot shots fire then); nothing
   flashes faster than 3 Hz.

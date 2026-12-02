@@ -243,6 +243,34 @@ The target is about ten seconds from opening a game to playing it.
   the game works too) and `PRESS A ...` on a gamepad, following the last
   device used (`PromptDevice`). The other phrases are shorter, so the fitted
   size holds. A Look Pack's prompt string follows the same rule.
+- **Every other line that names a key is tagged `KeyCopy`.** Write the
+  controls line, how-to-play lines, pause hints and HUD hints for the
+  keyboard and put `KeyCopy::default()` on the `Text` (or `Text2d`). On a
+  touch screen or a gamepad `first_play::name_keys` renames the keys to the
+  pad's buttons: `ARROWS`, `WASD` and `ARROW KEYS` are `D-PAD`, `Z` and
+  `SPACE` are `A`, `X` is `B`; on touch `ENTER` is `START`, `ESC` is `PAUSE`
+  and `STICK` is `D-PAD`; on a gamepad `ESC` is `START` and `ENTER` stays
+  (no gamepad button is the canon Start). Alternatives that now name one
+  button collapse (`ARROWS / WASD`, `Z / SPACE`, `Z or A`), and an entry
+  that only repeats its button's label (`ESC: PAUSE` on the on-screen pad)
+  leaves a controls line. A Look Pack string on a tagged line is renamed
+  the same way. Rules for the copy:
+  - Name keys as whole words, the single letters in capitals. `Z`, `X`,
+    `SPACE`, `ENTER`, `ESC`, `ARROWS` and `WASD` in a tagged line always
+    mean the key, so do not tag a line that uses one as an ordinary word.
+  - Directions (`LEFT / RIGHT`, `Hold Down`) are true on every device and
+    stay as written.
+  - Size a tagged line on its longest wording:
+    `BODY.fitted(&widest_key_copy(TEXT), max)`, and measure that wording
+    wherever a test measures the line. Most lines get shorter on a pad;
+    `ESC` grows (`PAUSE` on touch, `START` on a gamepad). List each fitted,
+    tagged string in `fonts::tests::fitted_key_copy()`, which adds every
+    device's wording to `fitted()`.
+  - Do not tag a text a system rewrites every frame (a HUD counter): build
+    its string with `name_keys(text, *device)` from `Res<PromptDevice>`
+    instead, so the text is laid out once.
+  - Never tag a line that only makes sense on a keyboard (a two-player
+    key map); hide it or leave it.
 - **How-to-play is remembered per browser** on the web
   (`SeenHowToPlay`, `localStorage` key `gx:<crate>:how-to-seen`), once per
   boot natively. A browser that refuses storage to a framed page falls back
@@ -284,6 +312,10 @@ The target is about ten seconds from opening a game to playing it.
    each is written `PRESS ENTER ...`.
 6. Grep the UI for any other `confirm_just_pressed` / `fade.is_idle()` on a
    menu screen and move it to `MenuInput`. Leave pause and gameplay alone.
+   Then grep every user-facing string for key names (`ARROWS`, `WASD`,
+   `Z`, `X`, `SPACE`, `ENTER`, `ESC`) and tag each line that is not a
+   prompt with `KeyCopy::default()`: the title's controls line, the
+   how-to-play lines, the two pause hints, HUD and sub-screen hints.
 7. `cargo test`, then `GX_INSTANT=1 cargo run` and a web build opened with
    `?mute=1` and `?mute=1&instant=1` on a phone-sized touch profile: a tap on
    the game must start a run, and a replay recorded that way must verify.
@@ -331,8 +363,8 @@ Full rules: "Typography and cards" in `docs/conventions.md`.
   `UiTransform` or alpha.
 - **Title anatomy:** animated on-theme backdrop, display lockup with depth
   in the upper ~45%, a prompt rail on a plate (pulsing verb prompt naming
-  the button the player has, via `ButtonPrompt`; one controls line; best
-  chip), settled by t = 1.0 s.
+  the button the player has, via `ButtonPrompt`; one controls line, tagged
+  `KeyCopy`; best chip), settled by t = 1.0 s.
 - **Cards:** one `CardStyle` set per game in `src/ui/theme.rs`, built with
   `card::card` / `card_with`, entering with `card::intro()` (<= 250 ms,
   `UiTransform`), spaced on the 8 px scale (`card::S1..S6`). Game over and
