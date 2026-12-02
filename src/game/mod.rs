@@ -511,7 +511,11 @@ fn sync_pause_overlay(
                             Text::new(theme::PAUSE_QUIT),
                             fonts::body_or_default(fonts, 18.0),
                             LookText("pause.quit"),
-                            crate::ui::first_play::KeyCopy::default(),
+                            // Start or B quits (`pause_quit`), and a gamepad
+                            // has no Start: it reads `B: QUIT TO TITLE`.
+                            crate::ui::first_play::KeyCopy::enter_is(
+                                crate::ui::first_play::PadEnter::B,
+                            ),
                             LookColour::new("muted"),
                             TextColor(theme::MUTED),
                         ));

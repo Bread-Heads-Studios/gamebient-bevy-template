@@ -111,7 +111,8 @@ pub const BADGE: CardStyle = CardStyle {
 pub const PAUSE_WORD: &str = "TAKE FIVE";
 /// Pause hints: ESC resumes, ENTER quits to the title. Keep the meaning,
 /// and name the keys: tagged `KeyCopy`, they read `PAUSE: ...` and
-/// `START: ...` on a touch screen.
+/// `START: ...` on a touch screen, `START: ...` and `B: ...` on a gamepad
+/// (B also quits, and a gamepad has no canon Start).
 pub const PAUSE_RESUME: &str = "ESC: RESUME";
 pub const PAUSE_QUIT: &str = "ENTER: QUIT TO TITLE";
 

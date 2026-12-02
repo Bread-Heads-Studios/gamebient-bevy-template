@@ -249,8 +249,12 @@ The target is about ten seconds from opening a game to playing it.
   touch screen or a gamepad `first_play::name_keys` renames the keys to the
   pad's buttons: `ARROWS`, `WASD` and `ARROW KEYS` are `D-PAD`, `Z` and
   `SPACE` are `A`, `X` is `B`; on touch `ENTER` is `START`, `ESC` is `PAUSE`
-  and `STICK` is `D-PAD`; on a gamepad `ESC` is `START` and `ENTER` stays
-  (no gamepad button is the canon Start). Alternatives that now name one
+  and `STICK` is `D-PAD`; on a gamepad `ESC` is `START`. No gamepad button
+  is the canon Start, so a line that names `ENTER` says which button a
+  gamepad presses there: `KeyCopy::enter_is(PadEnter::B)` where the game
+  reads Start or B (the pause card's quit reads `B: QUIT TO TITLE`),
+  `PadEnter::A` where it reads the canon Confirm; with plain
+  `KeyCopy::default()` `ENTER` stays as written. Alternatives that now name one
   button collapse (`ARROWS / WASD`, `Z / SPACE`, `Z or A`), and an entry
   that only repeats its button's label (`ESC: PAUSE` on the on-screen pad)
   leaves a controls line. A Look Pack string on a tagged line is renamed
@@ -315,7 +319,9 @@ The target is about ten seconds from opening a game to playing it.
    Then grep every user-facing string for key names (`ARROWS`, `WASD`,
    `Z`, `X`, `SPACE`, `ENTER`, `ESC`) and tag each line that is not a
    prompt with `KeyCopy::default()`: the title's controls line, the
-   how-to-play lines, the two pause hints, HUD and sub-screen hints.
+   how-to-play lines, the two pause hints, HUD and sub-screen hints. A
+   line that names `ENTER` takes `KeyCopy::enter_is(..)` instead: read the
+   system behind it to see which button a gamepad presses there.
 7. `cargo test`, then `GX_INSTANT=1 cargo run` and a web build opened with
    `?mute=1` and `?mute=1&instant=1` on a phone-sized touch profile: a tap on
    the game must start a run, and a replay recorded that way must verify.
