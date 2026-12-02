@@ -22,7 +22,9 @@ shape" in `docs/conventions.md`.
   `confirm_into`; never `GameInput` behind `fade.is_idle()`. A prompt is
   written `PRESS ENTER ...` and tagged `ButtonPrompt`. Any other line that
   names a key (`Z`, `ARROWS`, `ESC`) is written for the keyboard and tagged
-  `KeyCopy::default()`, so a phone reads `A`, `D-PAD`, `PAUSE`. See "The
+  `KeyCopy::default()`, so a phone reads `A`, `D-PAD`, `PAUSE`; a line that
+  names `ENTER` is tagged `KeyCopy::enter_is(PadEnter::A | B)` with the
+  button a gamepad presses there (the pause card's quit: `B`). See "The
   path to first play" in `AGENTS.md`.
 - The title settles by t = 1.0 s (autopilot shots fire then); nothing
   flashes faster than 3 Hz.

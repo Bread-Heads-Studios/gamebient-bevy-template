@@ -437,6 +437,9 @@ pub fn starting_device(web: bool, touch: bool) -> (PromptDevice, VirtualPressMea
 /// instead ([`name_keys`]). Whatever is written into the text later (a Look
 /// Pack string, a new hint) is taken as the new keyboard wording.
 ///
+/// A line that names `ENTER` also says which button a gamepad presses there:
+/// [`KeyCopy::enter_is`].
+///
 /// Not for a prompt (`PRESS ENTER ...` takes [`ButtonPrompt`]), and not for a
 /// text a system rewrites every frame: build that one with [`name_keys`].
 #[derive(Component, Clone, Debug, Default)]
@@ -446,6 +449,34 @@ pub struct KeyCopy {
     /// What this component last put on screen, and for which device.
     shown: String,
     device: Option<PromptDevice>,
+    /// What a gamepad presses where this line says `ENTER`.
+    enter: PadEnter,
+}
+
+impl KeyCopy {
+    /// For a line that names `ENTER`: the button a gamepad presses there.
+    /// The pause card's quit is `KeyCopy::enter_is(PadEnter::B)`.
+    pub fn enter_is(enter: PadEnter) -> Self {
+        Self {
+            enter,
+            ..Self::default()
+        }
+    }
+}
+
+/// What a gamepad presses where the keyboard presses Enter. No gamepad
+/// button is the canon Start (a gamepad's Start button is the canon Pause),
+/// so a gamepad reaches an `ENTER` line through whichever other button the
+/// game reads there, and only the line knows which.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PadEnter {
+    /// Not said: `ENTER` stays as written on a gamepad.
+    #[default]
+    Unnamed,
+    /// The game reads the canon Confirm (A, B or Start) there: `A`.
+    A,
+    /// The game reads Start or B there, as the pause card's quit does: `B`.
+    B,
 }
 
 /// A canon button, as copy names it.
@@ -539,8 +570,8 @@ fn named_at(tokens: &[&str], i: usize) -> Option<Named> {
 
 /// What `device` calls a named key, when that differs from what is written.
 /// A gamepad has no Start of its own (its Start button is the canon Pause),
-/// so `ENTER` stays as written there.
-fn pad_word(named: &Named, device: PromptDevice) -> Option<&'static str> {
+/// so `ENTER` is whatever the line says it is there ([`PadEnter`]).
+fn pad_word(named: &Named, device: PromptDevice, enter: PadEnter) -> Option<&'static str> {
     use PromptDevice::{Gamepad, Keyboard, Touch};
     match (device, named.button, named.pad_word) {
         (Keyboard, ..) => None,
@@ -550,7 +581,11 @@ fn pad_word(named: &Named, device: PromptDevice) -> Option<&'static str> {
         (_, Button::A, false) => Some("A"),
         (_, Button::B, false) => Some("B"),
         (Touch, Button::Start, false) => Some("START"),
-        (Gamepad, Button::Start, false) => None,
+        (Gamepad, Button::Start, false) => match enter {
+            PadEnter::Unnamed => None,
+            PadEnter::A => Some("A"),
+            PadEnter::B => Some("B"),
+        },
         (Touch, Button::Pause, false) => Some("PAUSE"),
         (Gamepad, Button::Pause, false) => Some("START"),
     }
@@ -585,7 +620,8 @@ fn is_list_gap(gap: &str) -> bool {
 ///
 /// * `ARROWS`, `WASD` and `ARROW KEYS` are `D-PAD`; `Z` and `SPACE` are `A`;
 ///   `X` is `B`. On a touch screen `ENTER` is `START`, `ESC` is `PAUSE` and
-///   `STICK` is `D-PAD`; on a gamepad `ESC` is `START`.
+///   `STICK` is `D-PAD`; on a gamepad `ESC` is `START` and `ENTER` stays
+///   ([`name_keys_with`] names it).
 /// * Alternatives that now name one button collapse: `ARROWS / WASD`,
 ///   `Z / SPACE` and `Z or A` each become one name.
 /// * An entry that now only repeats its button's label (`ESC: PAUSE` is
@@ -595,6 +631,14 @@ fn is_list_gap(gap: &str) -> bool {
 /// whole words; `Z`, `X`, `A` and `B` count only as capitals. The keyboard
 /// gets the text unchanged.
 pub fn name_keys(text: &str, device: PromptDevice) -> String {
+    name_keys_with(text, device, PadEnter::Unnamed)
+}
+
+/// [`name_keys`] for a line that names `ENTER`: on a gamepad it reads as the
+/// button `enter` says the game takes there (`ENTER: QUIT TO TITLE` is
+/// `B: QUIT TO TITLE` on the pause card), and an alternative that now names
+/// the same button collapses (`ENTER / X` is `B`).
+pub fn name_keys_with(text: &str, device: PromptDevice, enter: PadEnter) -> String {
     if device == PromptDevice::Keyboard {
         return text.to_string();
     }
@@ -610,7 +654,7 @@ pub fn name_keys(text: &str, device: PromptDevice) -> String {
             i += 1;
             continue;
         };
-        let renamed = pad_word(&named, device).map(|word| cased(word, sentence));
+        let renamed = pad_word(&named, device, enter).map(|word| cased(word, sentence));
         let shown = renamed
             .clone()
             .unwrap_or_else(|| tokens[named.from..named.to].concat());
@@ -719,7 +763,7 @@ fn key_copy_update(copy: &mut KeyCopy, current: &str, device: PromptDevice) -> O
     if current != copy.shown {
         copy.written = current.to_string();
     }
-    copy.shown = name_keys(&copy.written, device);
+    copy.shown = name_keys_with(&copy.written, device, copy.enter);
     copy.device = Some(device);
     (current != copy.shown).then(|| copy.shown.clone())
 }
@@ -1117,7 +1161,8 @@ mod tests {
             "D-PAD: MOVE  |  A: DELIVER  |  B: DUMP  |  START: PAUSE"
         );
         assert_eq!(pad("ESC: RESUME"), "START: RESUME");
-        // No gamepad button is the canon Start, so ENTER stays as written.
+        // No gamepad button is the canon Start, so ENTER stays as written
+        // unless the line says which button stands in for it.
         assert_eq!(pad("ENTER: QUIT TO TITLE"), "ENTER: QUIT TO TITLE");
         assert_eq!(pad("MOVE ARROWS/STICK"), "MOVE D-PAD/STICK");
         assert_eq!(pad("STICK: STEER"), "STICK: STEER");
@@ -1201,6 +1246,84 @@ mod tests {
         app.insert_resource(PromptDevice::Gamepad);
         app.update();
         assert_eq!(text(&app, hint), "START: BACK TO WORK");
+    }
+
+    /// The pause card quits on Start or B and a gamepad has no Start: its
+    /// line names B there. A line whose Enter is the canon Confirm names A.
+    #[test]
+    fn a_line_says_what_a_gamepad_presses_for_enter() {
+        use PromptDevice::*;
+        let quit = |text, device| name_keys_with(text, device, PadEnter::B);
+        assert_eq!(quit("ENTER: QUIT TO TITLE", Gamepad), "B: QUIT TO TITLE");
+        assert_eq!(quit("ENTER: CLOCK OUT", Gamepad), "B: CLOCK OUT");
+        // Written with its alternative: one name for one button.
+        assert_eq!(
+            quit("ENTER / X: QUIT TO TITLE", Gamepad),
+            "B: QUIT TO TITLE"
+        );
+        assert_eq!(
+            quit("ENTER / B: QUIT TO TITLE", Gamepad),
+            "B: QUIT TO TITLE"
+        );
+        assert_eq!(quit("Enter or X quits", Gamepad), "B quits");
+        // The on-screen pad has a Start, and the keyboard an Enter.
+        assert_eq!(quit("ENTER: QUIT TO TITLE", Touch), "START: QUIT TO TITLE");
+        assert_eq!(
+            quit("ENTER / X: QUIT TO TITLE", Touch),
+            "START / B: QUIT TO TITLE"
+        );
+        assert_eq!(
+            quit("ENTER: QUIT TO TITLE", Keyboard),
+            "ENTER: QUIT TO TITLE"
+        );
+
+        let take = |text, device| name_keys_with(text, device, PadEnter::A);
+        assert_eq!(
+            take("LEFT/RIGHT - CHOOSE     ENTER - TAKE", Gamepad),
+            "LEFT/RIGHT - CHOOSE     A - TAKE"
+        );
+        assert_eq!(take("Z / ENTER: TAKE", Gamepad), "A: TAKE");
+        assert_eq!(take("X OR ENTER: DIVE", Gamepad), "B OR A: DIVE");
+        // Never longer than what is written, so a fitted line still fits.
+        for enter in [PadEnter::A, PadEnter::B] {
+            for text in ["ENTER: QUIT TO TITLE", "ENTER / X: QUIT TO TITLE"] {
+                let named = name_keys_with(text, Gamepad, enter);
+                assert!(named.chars().count() <= text.chars().count());
+            }
+        }
+    }
+
+    /// A tagged line keeps what its game said about Enter when a Look Pack
+    /// rewrites it.
+    #[test]
+    fn a_key_copy_names_its_enter_on_a_gamepad() {
+        let mut app = App::new();
+        app.insert_resource(PromptDevice::Gamepad)
+            .add_systems(Update, name_key_copy);
+        let quit = app
+            .world_mut()
+            .spawn((
+                Text::new("ENTER: QUIT TO TITLE"),
+                KeyCopy::enter_is(PadEnter::B),
+            ))
+            .id();
+        let unsaid = app
+            .world_mut()
+            .spawn((Text::new("ENTER: QUIT TO TITLE"), KeyCopy::default()))
+            .id();
+        let text = |app: &App, e| app.world().get::<Text>(e).unwrap().0.clone();
+        app.update();
+        assert_eq!(text(&app, quit), "B: QUIT TO TITLE");
+        assert_eq!(text(&app, unsaid), "ENTER: QUIT TO TITLE");
+        app.world_mut().get_mut::<Text>(quit).unwrap().0 = "ENTER: CLOCK OUT".into();
+        app.update();
+        assert_eq!(text(&app, quit), "B: CLOCK OUT");
+        app.insert_resource(PromptDevice::Touch);
+        app.update();
+        assert_eq!(text(&app, quit), "START: CLOCK OUT");
+        app.insert_resource(PromptDevice::Keyboard);
+        app.update();
+        assert_eq!(text(&app, quit), "ENTER: CLOCK OUT");
     }
 
     /// A settled text is left alone, so it is not laid out again each frame.
