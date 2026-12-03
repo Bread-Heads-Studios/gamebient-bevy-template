@@ -5,12 +5,13 @@
 
 use bevy::prelude::*;
 
-use crate::game::input::GameInput;
 use crate::game::states::GameState;
 use crate::ui::card::{S1, S2, S3};
+use crate::ui::first_play::{InstantPlay, MenuInput, SeenHowToPlay};
 use crate::ui::fit::fit_font_size;
 use crate::ui::fonts::{STUDIO, STUDIO_ITALIC};
-use crate::ui::transition::ScreenFade;
+use crate::ui::how_to_play::instant_entry;
+use crate::ui::transition::{QUICK_FADE_SECS, ScreenFade};
 
 /// Marker for the studio logo screen root node.
 #[derive(Component)]
@@ -37,9 +38,33 @@ const EMBER: Color = Color::srgb(0.09, 0.04, 0.015);
 const CREAM: Color = Color::srgb(0.97, 0.90, 0.77);
 const WHEAT: Color = Color::srgb(0.86, 0.70, 0.48);
 
-/// Spawns the "BREAD HEADS STUDIOS PRESENTS" boot screen.
-pub fn spawn_studio_logo(mut commands: Commands, asset_server: Res<AssetServer>) {
+/// Fade out of the logo when its hold runs out by itself.
+pub const LOGO_FADE_SECS: f32 = 0.6;
+
+/// Fade out of the logo when the player skips it. On the web the logo
+/// stands between a visitor and their first run, so a skip is quick; the
+/// cabinet and native builds keep the slow one.
+pub const SKIP_FADE_SECS: f32 = if cfg!(target_arch = "wasm32") {
+    QUICK_FADE_SECS
+} else {
+    LOGO_FADE_SECS
+};
+
+// A skip is never slower than the timed exit.
+const _: () = assert!(SKIP_FADE_SECS <= LOGO_FADE_SECS && QUICK_FADE_SECS < LOGO_FADE_SECS);
+
+/// Spawns the "BREAD HEADS STUDIOS PRESENTS" boot screen. In instant play
+/// nothing is spawned: the screen stays black for the frame or two the
+/// state lasts (see [`advance_studio_logo`]).
+pub fn spawn_studio_logo(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    instant: Res<InstantPlay>,
+) {
     commands.insert_resource(StudioLogoTimer(Timer::from_seconds(2.2, TimerMode::Once)));
+    if instant.0 {
+        return;
+    }
     let name_size = fit_font_size(&STUDIO, STUDIO_NAME, 46.0, REFERENCE_VIEW);
     let rule = || {
         (
@@ -134,24 +159,62 @@ pub fn spawn_studio_logo(mut commands: Commands, asset_server: Res<AssetServer>)
 /// same size in every game.
 const REFERENCE_VIEW: f32 = 720.0;
 
-/// Auto-advances to the title screen when the timer elapses; any key or
-/// gamepad button skips immediately. Also settles the lockup's scale over
-/// the hold (a `UiTransform`, never `font_size`).
+/// Auto-advances to the title screen when the timer elapses; any canon
+/// button, or a tap or click on the game (web), skips at once, even while
+/// the logo is still fading in. Also settles the lockup's scale over the
+/// hold (a `UiTransform`, never `font_size`).
+///
+/// In instant play (`?instant=1`) it leaves on its first frame, while the
+/// boot overlay is still black, for the title or the first-visit
+/// how-to-play (`how_to_play::instant_entry`).
 pub fn advance_studio_logo(
     time: Res<Time>,
     mut timer: ResMut<StudioLogoTimer>,
-    input: Res<GameInput>,
+    menu: Res<MenuInput>,
+    instant: Res<InstantPlay>,
+    seen: Res<SeenHowToPlay>,
     mut fade: ResMut<ScreenFade>,
     mut settle: Query<&mut UiTransform, With<StudioLogoSettle>>,
 ) {
+    if instant.0 {
+        let _ = fade.request_eager_with(instant_entry(seen.0), QUICK_FADE_SECS);
+        return;
+    }
     timer.0.tick(time.delta());
     for mut transform in &mut settle {
         transform.scale = Vec2::splat(settle_scale(timer.0.fraction()));
     }
-    // Any canon button (keyboard, gamepad, pad or host) skips.
-    let skip = input.any_just_pressed;
-    if latch_and_should_advance(&mut timer.0, skip) {
-        let _ = fade.request_with(GameState::Menu, 0.6);
+    // Any canon button (keyboard, gamepad, pad or host) or a tap skips.
+    match logo_exit(menu.any, timer.0.is_finished()) {
+        // Eager: accepted even while the logo is still fading in.
+        Some(LogoExit::Skipped) => {
+            let _ = fade.request_eager_with(GameState::Menu, SKIP_FADE_SECS);
+        }
+        Some(LogoExit::HeldOut) => {
+            let _ = fade.request_with(GameState::Menu, LOGO_FADE_SECS);
+        }
+        None => {}
+    }
+}
+
+/// Why the logo is leaving this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LogoExit {
+    /// The player pressed something: leave now, quickly.
+    Skipped,
+    /// The hold ran out.
+    HeldOut,
+}
+
+/// Pure decision core of [`advance_studio_logo`]. A skip wins over the
+/// timer; a finished timer keeps asking every frame until the fade takes it.
+fn logo_exit(any_pressed: bool, hold_finished: bool) -> Option<LogoExit> {
+    if any_pressed {
+        Some(LogoExit::Skipped)
+    } else if hold_finished {
+        Some(LogoExit::HeldOut)
+    } else {
+        None
     }
 }
 
@@ -163,18 +226,6 @@ pub fn settle_scale(fraction: f32) -> f32 {
     SETTLE_FROM + (1.0 - SETTLE_FROM) * eased
 }
 
-/// Pure decision core of [`advance_studio_logo`]: a skip latches the timer
-/// to finished (set_elapsed + zero-tick so `is_finished()` flips this frame),
-/// so the advance re-fires every frame until the fade accepts the request.
-fn latch_and_should_advance(timer: &mut Timer, skip: bool) -> bool {
-    if skip {
-        let duration = timer.duration();
-        timer.set_elapsed(duration);
-        timer.tick(std::time::Duration::ZERO);
-    }
-    timer.is_finished()
-}
-
 pub fn despawn_studio_logo(mut commands: Commands, query: Query<Entity, With<StudioLogoRoot>>) {
     commands.remove_resource::<StudioLogoTimer>();
     for entity in &query {
@@ -184,35 +235,28 @@ pub fn despawn_studio_logo(mut commands: Commands, query: Query<Entity, With<Stu
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]
-    fn young_timer_without_skip_does_not_advance() {
-        let mut timer = Timer::from_seconds(2.2, TimerMode::Once);
-        timer.tick(Duration::from_millis(500));
-        assert!(!latch_and_should_advance(&mut timer, false));
+    fn the_logo_stays_until_its_hold_runs_out() {
+        assert_eq!(logo_exit(false, false), None);
+        assert_eq!(logo_exit(false, true), Some(LogoExit::HeldOut));
     }
 
     #[test]
-    fn elapsed_timer_advances_without_skip() {
-        let mut timer = Timer::from_seconds(2.2, TimerMode::Once);
-        timer.tick(Duration::from_millis(2300));
-        assert!(latch_and_should_advance(&mut timer, false));
+    fn any_press_skips_the_logo_however_young_it_is() {
+        assert_eq!(logo_exit(true, false), Some(LogoExit::Skipped));
+        assert_eq!(logo_exit(true, true), Some(LogoExit::Skipped));
     }
 
+    /// The skip is an eager request, so a press during the boot fade-in is
+    /// taken on that frame instead of waiting for the fade to finish.
     #[test]
-    fn skip_latches_young_timer_and_stays_latched() {
-        let mut timer = Timer::from_seconds(2.2, TimerMode::Once);
-        timer.tick(Duration::from_millis(100));
-        // Skip pressed while the timer is young: advance fires this frame...
-        assert!(latch_and_should_advance(&mut timer, true));
-        // ...and keeps firing on later frames without the skip being held,
-        // so a request rejected during the boot fade-in is retried until
-        // the fade accepts it.
-        timer.tick(Duration::from_millis(16));
-        assert!(latch_and_should_advance(&mut timer, false));
+    fn a_skip_during_the_boot_fade_in_is_taken_at_once() {
+        let mut fade = ScreenFade::boot();
+        fade.tick(0.1);
+        assert!(fade.request_eager_with(GameState::Menu, SKIP_FADE_SECS));
+        assert!(fade.is_fading_out());
     }
 
     #[test]

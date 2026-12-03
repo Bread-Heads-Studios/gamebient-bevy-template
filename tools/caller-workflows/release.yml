@@ -1,0 +1,22 @@
+name: Release
+
+# Manual only for now: the fleet ships web-first and the Pi/x86 cartridges
+# aren't in use, so tags no longer spend runner minutes. To restore
+# tag-triggered releases, add back:
+#   push:
+#     tags: ['v*']
+on:
+  workflow_dispatch:
+
+jobs:
+  release:
+    # The reusable workflow publishes a GitHub Release; it can only downgrade
+    # the token it is given, so the caller must grant write.
+    permissions:
+      contents: write
+    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-release.yml@workflows-v2
+    with:
+      # Cargo binary name (the crate name in Cargo.toml). init-game.sh rewrites it.
+      binary: gamebient-game
+      # artifact_name: only if package.sh's file prefix differs from the binary
+      # kiosk_manifest: true   # only Gravestone Gauntlet

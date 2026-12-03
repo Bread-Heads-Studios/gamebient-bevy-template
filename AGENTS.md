@@ -56,13 +56,14 @@ game has failed its first CI run or its first deploy on.
    `tools/test_extreme_content.sh` (it builds a second copy in
    `target/extreme-content`; a level with no kind placed twice has its
    removal reported `NOT RUN`, which is fine).
-5. **Two parts of CI are the template's and are skipped in any other
-   repository** (`github.repository`): the `rollout` job, which tests the
-   rollout script against the template's own history, and the `check` job's
-   "Stale-size lint" step (`tools/test_aspect_docs.sh`), which asserts the
-   template's own `assets/info.json` and docs and would fail once the game
-   has its own marquee and bezel. Delete both from the game's `ci.yml`, and
-   the lint script, if you prefer.
+5. **Two parts of CI are the template's only.** The `rollout` job, which
+   tests the rollout script against the template's own history, lives in the
+   template's `ci.yml` alone; `init-game.sh` replaces that file with the thin
+   caller from `tools/caller-workflows/`, so a game never has it. The `check`
+   job's "Stale-size lint" step (`tools/test_aspect_docs.sh`) asserts the
+   template's own `assets/info.json` and docs and would fail once the game has
+   its own marquee and bezel, so `game-ci.yml` skips it outside the template
+   repository (`github.repository`). A game may delete the lint script.
 6. **Deploy settings and placeholders:** the `VERCEL_*` secret and variables
    and `GX_ENTITLEMENT_PUBKEY` ("Build / CI / release model", "Demo and full
    bundles"), then the cover and `assets/info.json` ("How to add things").
@@ -271,6 +272,118 @@ Production checks after a release:
   lands on the verified leaderboard.
 - `/` plays and stops at the cut with the card.
 
+## The path to first play
+
+`src/ui/first_play.rs` (copied verbatim into games) owns everything between
+the engine starting and the first run that is not the game's own screens.
+The target is about ten seconds from opening a game to playing it.
+
+- **Menu screens read `first_play::MenuInput`, never `GameInput`.** It is the
+  canon Confirm (A, B or Start) or, on web builds, a tap or click on the game
+  (`PointerConfirm`, off natively). The tap is read from Bevy's pointer state
+  in the UI layer only: it never writes `GameInput`, `VirtualInput` or the
+  tick input, so it cannot reach gameplay or a recorded replay. Never read
+  the pointer from a sim system.
+- **A press during a fade-in is never dropped.** A screen acts through
+  `menu.confirm_into(&mut fade, pace, target)`: `Pace::Eager` (studio logo,
+  title, how-to-play) acts at once and cuts the fade-in short
+  (`ScreenFade::request_eager`); `Pace::Settled` (game over, demo over)
+  holds the press until the card has arrived, so a mashed button cannot
+  dismiss a score nobody has seen. Everything else keeps `fade.request`.
+- **Prompts name the button the player has.** Write a prompt for the
+  keyboard, starting `PRESS ENTER`, and tag its `Text` with `ButtonPrompt`:
+  it reads `TAP A ...` on a touch screen (the on-screen pad's A; a tap on
+  the game works too) and `PRESS A ...` on a gamepad, following the last
+  device used (`PromptDevice`). The other phrases are shorter, so the fitted
+  size holds. A Look Pack's prompt string follows the same rule.
+- **Every other line that names a key is tagged `KeyCopy`.** Write the
+  controls line, how-to-play lines, pause hints and HUD hints for the
+  keyboard and put `KeyCopy::default()` on the `Text` (or `Text2d`). On a
+  touch screen or a gamepad `first_play::name_keys` renames the keys to the
+  pad's buttons: `ARROWS`, `WASD` and `ARROW KEYS` are `D-PAD`, `Z` and
+  `SPACE` are `A`, `X` is `B`; on touch `ENTER` is `START`, `ESC` is `PAUSE`
+  and `STICK` is `D-PAD`; on a gamepad `ESC` is `START`. No gamepad button
+  is the canon Start, so a line that names `ENTER` says which button a
+  gamepad presses there: `KeyCopy::enter_is(PadEnter::B)` where the game
+  reads Start or B (the pause card's quit reads `B: QUIT TO TITLE`),
+  `PadEnter::A` where it reads the canon Confirm; with plain
+  `KeyCopy::default()` `ENTER` stays as written. Alternatives that now name one
+  button collapse (`ARROWS / WASD`, `Z / SPACE`, `Z or A`), and an entry
+  that only repeats its button's label (`ESC: PAUSE` on the on-screen pad)
+  leaves a controls line. A Look Pack string on a tagged line is renamed
+  the same way. Rules for the copy:
+  - Name keys as whole words, the single letters in capitals. `Z`, `X`,
+    `SPACE`, `ENTER`, `ESC`, `ARROWS` and `WASD` in a tagged line always
+    mean the key, so do not tag a line that uses one as an ordinary word.
+  - Directions (`LEFT / RIGHT`, `Hold Down`) are true on every device and
+    stay as written.
+  - Size a tagged line on its longest wording:
+    `BODY.fitted(&widest_key_copy(TEXT), max)`, and measure that wording
+    wherever a test measures the line. Most lines get shorter on a pad;
+    `ESC` grows (`PAUSE` on touch, `START` on a gamepad). List each fitted,
+    tagged string in `fonts::tests::fitted_key_copy()`, which adds every
+    device's wording to `fitted()`.
+  - Do not tag a text a system rewrites every frame (a HUD counter): build
+    its string with `name_keys(text, *device)` from `Res<PromptDevice>`
+    instead, so the text is laid out once.
+  - Never tag a line that only makes sense on a keyboard (a two-player
+    key map); hide it or leave it.
+- **How-to-play is remembered per browser** on the web
+  (`SeenHowToPlay`, `localStorage` key `gx:<crate>:how-to-seen`), once per
+  boot natively. A browser that refuses storage to a framed page falls back
+  to once per page load.
+- **Instant play:** `?instant=1` (web; `GX_INSTANT=1` natively, for testing),
+  read into `InstantPlay`. The website's own play pages add it; cabinets and
+  docks never do. With it the studio logo is not shown (the state lasts a
+  frame or two behind the black boot overlay) and the first screen is
+  how-to-play for a browser that has never seen it, the title otherwise
+  (`how_to_play::instant_entry`). One confirm from either starts the run.
+- **The studio logo** is skipped by any canon button or (web) a tap, even
+  while it is still fading in; on web the skip fade is 0.2 s.
+- Without the flag, native and cabinet flows are as before: logo, title,
+  how-to-play once, play. `autopilot` and `record` are unchanged.
+
+**Porting it into a game** (about 30 lines of hand edits):
+
+1. Copy `src/ui/first_play.rs` and `src/ui/studio_logo.rs` from the
+   template, and `src/ui/transition.rs` too if the game's copy is still the
+   template's; a game that changed its `Pulse` half takes the `ScreenFade`
+   additions by hand (`QUICK_FADE_SECS`, `request_eager`,
+   `request_eager_with`, `is_fading_in`, `is_fading_out` and their two
+   tests). Add `pub mod first_play;` and
+   `.add_plugins(first_play::FirstPlayPlugin)` to `src/ui/mod.rs` and delete
+   its `.init_resource::<how_to_play::SeenHowToPlay>()`.
+2. `Cargo.toml`: add `"Navigator"` and `"Storage"` to the wasm `web-sys`
+   features.
+3. `how_to_play.rs`: replace the `SeenHowToPlay` struct with
+   `pub use crate::ui::first_play::SeenHowToPlay;`, make `mark_seen` call
+   `seen.mark()`, add `instant_entry`, and change `how_to_play_input` to
+   `menu.confirm_into(&mut fade, Pace::Eager, GameState::Playing)`.
+4. `menu.rs`: `menu_input` takes `ResMut<MenuInput>` and routes through
+   `confirm_into` (`Pace::Eager` on the title, `Pace::Settled` on end
+   cards). A game whose title starts on its own buttons (A or Start only,
+   B opening a sub-screen) keeps them: it passes `menu.tap || <its
+   buttons>` to `menu.press_into(..)` instead.
+5. Tag every `PRESS ENTER ...` prompt with `ButtonPrompt` (title,
+   how-to-play, game over, demo over, any game-specific card) and make sure
+   each is written `PRESS ENTER ...`.
+6. Grep the UI for any other `confirm_just_pressed` / `fade.is_idle()` on a
+   menu screen and move it to `MenuInput`. Leave pause and gameplay alone.
+   Then grep every user-facing string for key names (`ARROWS`, `WASD`,
+   `Z`, `X`, `SPACE`, `ENTER`, `ESC`) and tag each line that is not a
+   prompt with `KeyCopy::default()`: the title's controls line, the
+   how-to-play lines, the two pause hints, HUD and sub-screen hints. A
+   line that names `ENTER` takes `KeyCopy::enter_is(..)` instead: read the
+   system behind it to see which button a gamepad presses there.
+7. `cargo test`, then `GX_INSTANT=1 cargo run` and a web build opened with
+   `?mute=1` and `?mute=1&instant=1` on a phone-sized touch profile: a tap on
+   the game must start a run, and a replay recorded that way must verify.
+
+A game whose states are named differently (`MainMenu`, `ItemKey`, a flat
+`src/`) edits `instant_entry`, the `GameState::Menu` in `studio_logo.rs`
+and the three `use` paths at the top of `first_play.rs`; nothing else in
+that file names a state.
+
 ## Content kit
 
 Level layout, saved tunable values, sprites and audio live as files in
@@ -309,13 +422,15 @@ Full rules: "Typography and cards" in `docs/conventions.md`.
   `UiTransform` or alpha.
 - **Title anatomy:** animated on-theme backdrop, display lockup with depth
   in the upper ~45%, a prompt rail on a plate (pulsing verb prompt naming
-  the button, one controls line, best chip), settled by t = 1.0 s.
+  the button the player has, via `ButtonPrompt`; one controls line, tagged
+  `KeyCopy`; best chip), settled by t = 1.0 s.
 - **Cards:** one `CardStyle` set per game in `src/ui/theme.rs`, built with
   `card::card` / `card_with`, entering with `card::intro()` (<= 250 ms,
   `UiTransform`), spaced on the 8 px scale (`card::S1..S6`). Game over and
   pause are cards.
-- `fit.rs`, `card.rs` and `studio_logo.rs` are copied into games verbatim;
-  `fonts.rs`, `theme.rs`, `backdrop.rs` and the screens are the game's own.
+- `fit.rs`, `card.rs`, `studio_logo.rs` and `first_play.rs` are copied
+  into games verbatim; `fonts.rs`, `theme.rs`, `backdrop.rs` and the screens
+  are the game's own.
   `Face` has `widest_em`, an `advances` table (every printable-ASCII
   character's widest **shaped** advance in ems, kerning and contextual
   alternates included, which `LookFit` sizes pack strings by) and a
@@ -360,6 +475,9 @@ Full rules: "Typography and cards" in `docs/conventions.md`.
   `make-cartridge.sh` regenerates the `assets/cartridge.png` box cover (an
   autopilot gameplay screenshot composed into `tools/cartridge-cover.svg`,
   rendered with `rsvg-convert` — `brew install librsvg`).
+- **Workflows are reusable** (`game-ci.yml`, `game-deploy.yml`, `game-release.yml`):
+  `ci.yml`/`deploy.yml`/`release.yml` are thin callers; the logic and its
+  inputs are in `docs/reusable-workflows.md`. Games copy `tools/caller-workflows/`.
 - **`ci.yml`** runs on PRs and direct pushes to `main`: `shellcheck`,
   `fmt --check`, `clippy -D warnings`, `cargo test`, then the script suites
   (`tools/test_extreme_content.sh` and the rest), all in the `check` job. It
@@ -429,8 +547,13 @@ or `docs/`.
 These cost real debugging time on the project this template was extracted from:
 
 - **`wasm-bindgen-cli` version MUST equal the `wasm-bindgen` lib version** in
-  `Cargo.lock`, or the wasm bundle fails to load at runtime. Pinned in `install.sh`
-  and both workflows — bump them together. The wasm-only pins `js-sys`
+  `Cargo.lock`, or the wasm bundle fails to load at runtime. Nothing
+  to bump by hand: `tools/ensure-wasm-bindgen.sh` (called by `build_web.sh`,
+  `install.sh`, `tools/build_editor.sh`, `tools/build_verify.sh`) and the
+  deploy/release workflows derive the CLI version from `Cargo.lock` via
+  `tools/wasm-bindgen-version.sh`. The Rust version is pinned once in
+  `rust-toolchain.toml` (workflows read it); bump it there and run clippy.
+  The wasm-only pins `js-sys`
   (`=0.3.85`) and `wasm-bindgen-futures` (`=0.4.58`) in `Cargo.toml` must move
   with it, to the versions the new `wasm-bindgen` resolves to in `Cargo.lock`.
 - **`wasm-opt` needs the feature flags** `--enable-bulk-memory

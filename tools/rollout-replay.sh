@@ -1492,7 +1492,9 @@ sub spit {
                     . "      - name: Cross-check the native fixture under Node (informational)\n"
                     . "        continue-on-error: true\n"
                     . "        run: node tools/verify_fixture.mjs tests/fixtures/selftest.gxr\n";
-    if (defined $c) {
+    if (defined $c && $c =~ m{/game-ci\.yml\@}) {
+        print "rollout-replay: .github/workflows/ci.yml calls the template's reusable workflow; nothing to patch here\n";
+    } elsif (defined $c) {
         my $orig = $c;
         # The gate now runs at the end of build_web.sh (Vercel enforces it);
         # a game whose build_web.sh carries it needs no CI step.
@@ -1632,7 +1634,9 @@ sub spit {
 {
     my $path = "$game/.github/workflows/release.yml";
     my $c = slurp($path);
-    if (defined $c) {
+    if (defined $c && $c =~ m{/game-release\.yml\@}) {
+        print "rollout-replay: .github/workflows/release.yml calls the template's reusable workflow; nothing to patch here\n";
+    } elsif (defined $c) {
         my $orig = $c;
         my $verify_zip = "$pkg-verify.zip";
         # Captured before the package-step insertion below, which itself
@@ -1741,8 +1745,15 @@ if [ "$UPGRADE" -eq 1 ] && [ -n "$PKG" ]; then
   DRIFT_MAX_LINES=40
   for wf in ci release; do
     GAME_WF="$GAME/.github/workflows/$wf.yml"
-    TEMPLATE_WF="$TEMPLATE/.github/workflows/$wf.yml"
+    # GX_ROLLOUT_WF_DIR lets the test suite diff against the legacy inlined
+    # shape: the template's own workflows are callers now.
+    TEMPLATE_WF="${GX_ROLLOUT_WF_DIR:-$TEMPLATE/.github/workflows}/$wf.yml"
     if [ ! -e "$GAME_WF" ] || [ ! -e "$TEMPLATE_WF" ]; then
+      continue
+    fi
+    # A caller file (either side) has no inlined logic to diff: the logic
+    # lives in game-*.yml and moves with the workflows tag.
+    if grep -q 'uses: .*game-[a-z]*\.yml' "$GAME_WF" "$TEMPLATE_WF"; then
       continue
     fi
     # The template side with `gamebient-game` -> the game's crate name and

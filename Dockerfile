@@ -1,16 +1,15 @@
 # ── Build stage ───────────────────────────────────────────────────────────
 # Compiles the WASM bundle and assembles dist/ from source, so the image no
 # longer depends on a pre-built dist/ being committed to the repo. The wasm-
-# bindgen CLI version is pinned to match the wasm-bindgen library (see
-# install.sh / README) — a version skew here produces a bundle that fails to
-# load at runtime.
+# bindgen CLI version is derived from Cargo.lock (tools/ensure-wasm-bindgen.sh,
+# run by build_web.sh) so it always matches the wasm-bindgen library; a skew
+# produces a bundle that fails to load at runtime.
 FROM rust:1-bookworm AS build
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends binaryen nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && rustup target add wasm32-unknown-unknown \
-    && cargo install wasm-bindgen-cli@0.2.108 --locked
+    && rustup target add wasm32-unknown-unknown
 
 WORKDIR /src
 COPY . .

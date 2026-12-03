@@ -1,0 +1,30 @@
+name: CI
+
+# Docs-only changes do not run CI (docs/build-and-release.md stays in: the
+# stale-size lint reads it). `paths` rather than `paths-ignore` so that one
+# file can be re-included; later patterns override earlier ones.
+on:
+  push:
+    branches: [main]
+    paths: ['**', '!docs/**', 'docs/build-and-release.md']
+  pull_request:
+    paths: ['**', '!docs/**', 'docs/build-and-release.md']
+
+# Cancel superseded runs on the same ref to save runner minutes. Concurrency
+# lives here, not in the reusable workflow (docs/reusable-workflows.md).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Optional inputs (defaults suit most games; see docs/reusable-workflows.md):
+#   look_2d_check: false        a 3D game that uses bevy_pbr in src/look/
+#   cutter_test_modules: '...'  extra tools/test_*.py unittest modules
+# Nothing to set for the extreme-content tests or shellcheck's .claude/hooks:
+# the workflow skips both when the game has no content kit / no hooks folder.
+jobs:
+  check:
+    uses: Bread-Heads-Studios/gamebient-bevy-template/.github/workflows/game-ci.yml@workflows-v2
+    with:
+      # Repo variable GX_RUNNER names a self-hosted runner label; unset (or
+      # deleted when that machine is down) falls back to GitHub-hosted.
+      runner: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}

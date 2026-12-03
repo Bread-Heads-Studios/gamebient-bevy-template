@@ -8,7 +8,8 @@
 #   (d) --scale multiplies both sides and rejects a scale that gives a
 #       fractional or odd side;
 #   (e) GAME_SIZE overrides the file and is validated;
-#   (f) the template's own src/display.rs parses.
+#   (f) the repo's own src/display.rs parses to a sanctioned size (this script
+#       runs in every game, so it must not pin one game's size).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 TOOL="$HERE/tools/game-size.sh"
@@ -68,6 +69,10 @@ want "e override beats the file" "1280x720" "$(cd "$T/a43" && GAME_SIZE=1280x720
 refuses "e bad override" "GAME_SIZE" env GAME_SIZE=wide "$TOOL" "$T/a43/src/display.rs"
 
 # (f)
-want "f template" "960x720" "$(cd "$HERE" && "$TOOL")"
+own="$(cd "$HERE" && "$TOOL")"
+case "$own" in
+  960x720|720x720|720x960|1280x720) ;;  # 4:3, 1:1, 3:4, legacy 16:9 (unconverted)
+  *) echo "FAIL f own display.rs: '$own' is not a sanctioned size"; exit 1 ;;
+esac
 
 echo "test_game_size: OK"

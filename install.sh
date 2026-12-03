@@ -11,7 +11,5 @@ if ! command -v rustup &> /dev/null; then
 fi
 export PATH="$HOME/.cargo/bin:$PATH"
 rustup target add wasm32-unknown-unknown
-if [ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen 0.2.108" ]; then
-    cargo install wasm-bindgen-cli@0.2.108 --locked
-fi
+bash "$(dirname "$0")/tools/ensure-wasm-bindgen.sh"
 command -v wasm-opt &> /dev/null || npm install -g wasm-opt

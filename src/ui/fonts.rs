@@ -226,6 +226,7 @@ pub fn install_fonts(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::first_play::{PromptDevice, name_keys};
     use crate::ui::fit::MAX_LINE_SHARE;
     use crate::ui::{demo_end, how_to_play, menu, studio_logo, theme};
 
@@ -252,7 +253,20 @@ mod tests {
         // The demo card's "OWN <TITLE> TO KEEP PLAYING" line. This row is the
         // template title; a game with a longer title must re-check it.
         rows.push((&DISPLAY, demo_end::own_line(menu::TITLE)));
+        // Each tagged line as a touch screen and a gamepad read it.
+        for (face, written) in fitted_key_copy() {
+            for device in [PromptDevice::Touch, PromptDevice::Gamepad] {
+                rows.push((face, name_keys(written, device)));
+            }
+        }
         rows
+    }
+
+    /// Every line tagged `first_play::KeyCopy` that is sized with
+    /// `Face::fitted` (on `widest_key_copy`), as written for the keyboard.
+    /// `fitted()` checks each device's wording of it. A game lists its own.
+    fn fitted_key_copy() -> Vec<(&'static Face, &'static str)> {
+        vec![(&BODY, menu::CONTROLS)]
     }
 
     /// The shaped width of `text` in `face`, in ems (`ui::font_metrics`).

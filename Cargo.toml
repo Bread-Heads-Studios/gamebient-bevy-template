@@ -142,15 +142,16 @@ getrandom = { version = "0.3", features = ["wasm_js"] }
 # Response: the on-demand fetch of large built-in Look Packs (look::fetch).
 # Document, DomRect, Element: the level editor reads the `#game` canvas's
 # on-screen rectangle (game::content::edit::track_canvas_rect).
-web-sys = { version = "0.3", features = ["Document", "DomRect", "Element", "Location", "Response", "Window"] }
+web-sys = { version = "0.3", features = ["Document", "DomRect", "Element", "Location", "Navigator", "Response", "Storage", "Window"] }
 # The Look Pack fetch's async glue. Both already in Cargo.lock through
 # Bevy's web backend; pinned to those versions so they add nothing.
 js-sys = "=0.3.85"
 wasm-bindgen-futures = "=0.4.58"
-# Pinned EXACTLY (`=`), not as a caret range: install.sh and both workflows
-# install wasm-bindgen-cli@0.2.108, and a CLI/lib skew produces a bundle that
-# fails to load at runtime with nothing in CI to catch it. A `cargo update`
-# that walks the library forward must fail to resolve, not succeed quietly.
+# Pinned EXACTLY (`=`), not as a caret range: the wasm-bindgen CLI must equal
+# this library version, and every installer (tools/ensure-wasm-bindgen.sh,
+# deploy.yml, release.yml, the Dockerfile) derives the CLI version from
+# Cargo.lock, so a bump here is the only edit. A `cargo update` that walks the
+# library forward must fail to resolve, not succeed quietly.
 wasm-bindgen = { version = "=0.2.108", optional = true }
 
 [dev-dependencies]

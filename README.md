@@ -31,10 +31,10 @@ Bundle a compiled Linux target (binary + assets + launcher) into a tarball:
 ```
 
 **Requirements:**
-- Web: `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli@0.2.108 --locked`, and `wasm-opt` (binaryen).
+- Web: `rustup target add wasm32-unknown-unknown`, `tools/ensure-wasm-bindgen.sh` (installs the `wasm-bindgen-cli` that matches `Cargo.lock`), and `wasm-opt` (binaryen).
 - Pi / cross builds: `cargo install cross --locked` and a running Docker daemon.
 
-> The `wasm-bindgen-cli` version **must** match the `wasm-bindgen` library version in `Cargo.lock`. If you bump the dependency, bump the CLI (in `install.sh` and the workflows) in lockstep, or the bundle fails to load at runtime.
+> The `wasm-bindgen-cli` version **must** match the `wasm-bindgen` library version in `Cargo.lock`. The scripts and workflows derive it from `Cargo.lock` (`tools/wasm-bindgen-version.sh`), so bumping the dependency is the only edit; a skewed CLI makes the bundle fail to load at runtime. The Rust version is pinned once, in `rust-toolchain.toml`.
 
 ### Desktop (quick run)
 
