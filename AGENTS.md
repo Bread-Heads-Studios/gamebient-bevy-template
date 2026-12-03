@@ -18,6 +18,56 @@ upstream releases exist; before writing a Bevy API from memory, check
 core loop, MVP (seven items at most), build order, demo cut and voice. Fill it
 in before the first gameplay code; the cover and metadata skills read it.
 
+## New game checklist
+
+For a game just made with `./init-game.sh`. Each step is something a new
+game has failed its first CI run or its first deploy on.
+
+1. **Brief and shape.** Fill in `docs/game-brief.md`, then set `GAME_WIDTH` /
+   `GAME_HEIGHT` in `src/display.rs`.
+2. **Both replay fixtures, after the first sim change and every one after.**
+   `cargo test` asks for the native one only:
+   `cargo run --features verify --bin verify -- --selftest --write tests/fixtures/selftest.gxr`.
+   The wasm one is the deploy gate (`build_web.sh` ends on it), and until
+   you re-record it it is still the template's, so the first deploy build
+   fails while CI is green:
+   `tools/build_verify.sh`, then
+   `node tools/verify_fixture.mjs --record tests/fixtures/selftest-wasm.gxr`,
+   then `node tools/verify_fixture.mjs tests/fixtures/selftest-wasm.gxr`
+   must print `"matches":true`. Commit both files. `cargo test`
+   (`the_two_fixtures_record_the_same_run`) fails when the two disagree on
+   content, ticks or seed, which catches the template's fixture in a game
+   with its own tunables, but not a sim change that moves none of those:
+   only the commands above do.
+3. **Tests that verify a recording record on the built-in level.** A
+   recording handed to `verify` / `verify_bytes` comes from
+   `Scenario::default_level()` (`LevelSource::Test`), never from a
+   `Scenario::new()` or `with_level` stage: a stage's replay names
+   `content/`, so it verifies only while `content/` happens to play like the
+   stage, and the extreme-content run fails it.
+   `a_run_recorded_on_the_built_in_level_verifies` in `tests/scenario.rs` is
+   the shape; the reason is in `docs/replay-verification.md`, "Tests that
+   verify a recording".
+4. **Run what CI runs before the first push**, with `RUSTFLAGS="-D warnings"`:
+   `cargo fmt --all -- --check`,
+   `cargo clippy --all-targets --all-features -- -D warnings`,
+   `cargo test --all-targets --all-features`,
+   `shellcheck tools/*.sh build_web.sh install.sh .claude/hooks/*.sh` and
+   `tools/test_extreme_content.sh` (it builds a second copy in
+   `target/extreme-content`; a level with no kind placed twice has its
+   removal reported `NOT RUN`, which is fine).
+5. **Two parts of CI are the template's only.** The `rollout` job, which
+   tests the rollout script against the template's own history, lives in the
+   template's `ci.yml` alone; `init-game.sh` replaces that file with the thin
+   caller from `tools/caller-workflows/`, so a game never has it. The `check`
+   job's "Stale-size lint" step (`tools/test_aspect_docs.sh`) asserts the
+   template's own `assets/info.json` and docs and would fail once the game has
+   its own marquee and bezel, so `game-ci.yml` skips it outside the template
+   repository (`github.repository`). A game may delete the lint script.
+6. **Deploy settings and placeholders:** the `VERCEL_*` secret and variables
+   and `GX_ENTITLEMENT_PUBKEY` ("Build / CI / release model", "Demo and full
+   bundles"), then the cover and `assets/info.json` ("How to add things").
+
 ## Architecture & conventions
 
 - **One file per system/feature.** A module (`src/game/player.rs`,
@@ -136,9 +186,12 @@ in before the first gameplay code; the cover and metadata skills read it.
 - **Replay verification:** `cargo test --all-features` runs the codec tests and
   the native `--selftest`; regenerate `tests/fixtures/selftest.gxr` whenever the
   sim changes — `cargo run --features verify --bin verify -- --selftest --write
-  tests/fixtures/selftest.gxr` — `cargo test` tells you when. Check it under
-  wasm too: `tools/build_verify.sh && node tools/verify_fixture.mjs
-  tests/fixtures/selftest.gxr`. See `docs/replay-verification.md`.
+  tests/fixtures/selftest.gxr` — `cargo test` tells you when. Re-record the
+  wasm fixture in the same change, because it is the one the deploy build
+  blocks on and `cargo test` cannot re-simulate it: `tools/build_verify.sh &&
+  node tools/verify_fixture.mjs --record tests/fixtures/selftest-wasm.gxr`,
+  then `node tools/verify_fixture.mjs tests/fixtures/selftest-wasm.gxr`
+  (`"matches":true`). See `docs/replay-verification.md`, "Two fixtures".
 - **Rolling replay verification into a game:** `tools/rollout-replay.sh <game>`
   then the `rolling-out-replay-verification` skill.
 - **Converting a game to 4:3 / 1:1 / 3:4 with the cabinet frame:**
@@ -425,9 +478,16 @@ Full rules: "Typography and cards" in `docs/conventions.md`.
 - **Workflows are reusable** (`game-ci.yml`, `game-deploy.yml`, `game-release.yml`):
   `ci.yml`/`deploy.yml`/`release.yml` are thin callers; the logic and its
   inputs are in `docs/reusable-workflows.md`. Games copy `tools/caller-workflows/`.
-- **`ci.yml`** runs on PRs and direct pushes to `main`: `fmt --check`,
-  `clippy -D warnings`, `cargo test`. It skips docs-only changes and pushes that
-  merely land an already-tested PR. No wasm build: that is `deploy.yml`'s job.
+- **`ci.yml`** runs on PRs and direct pushes to `main`: `shellcheck`,
+  `fmt --check`, `clippy -D warnings`, `cargo test`, then the script suites
+  (`tools/test_extreme_content.sh` and the rest), all in the `check` job. It
+  skips docs-only changes and pushes that merely land an already-tested PR.
+  No wasm build: that is `deploy.yml`'s job, so a stale
+  `tests/fixtures/selftest-wasm.gxr` shows up there, not here ("New game
+  checklist", step 2). The `rollout` job (`tools/test_rollout_replay.sh`)
+  and the `check` job's "Stale-size lint" step (`tools/test_aspect_docs.sh`)
+  run in the template repository only: the first needs the template's git
+  history, the second asserts the template's own `assets/info.json` and docs.
 - **`deploy.yml`** builds the web bundle on GitHub and uploads it to Vercel
   prebuilt (`vercel pull` → `vercel build` → `vercel deploy --prebuilt`): pushes
   to `main` go to production; a manual run gives a preview. Vercel's own Git builds
@@ -480,7 +540,7 @@ or `docs/`.
 - **`.claude/settings.json`** sets `GX_MUTE=1` for every command Claude runs,
   denies reading `.env*` and force pushes, and runs
   `.claude/hooks/sim-changed.sh`, which reminds once per session to regenerate
-  `tests/fixtures/selftest.gxr` after a sim edit. Hooks are shellchecked in CI.
+  both replay fixtures after a sim edit. Hooks are shellchecked in CI.
 
 ## Gotchas & hard-won lessons
 
@@ -549,6 +609,10 @@ These cost real debugging time on the project this template was extracted from:
   (an `impl Scenario` block). `data_checks_pass` reads the committed
   `content/checks.json` on purpose: it is the publish gate. Every other
   test stays a shape test.
+- **A replay recorded on a `Scenario::new()` stage does not `verify`.** Its
+  content hash names `content/`, not the stage, so the verifier replays it
+  on the content level. Record on `Scenario::default_level()`
+  (`docs/replay-verification.md`, "Tests that verify a recording").
 - **`GX_MUTE=1` (native) or `?mute=1` (web) starts a run silent.** It mutes
   sinks only (`game::host::LocalMute`), so `record` footage keeps full audio
   and a host `unmute` can't undo it. Set it whenever an agent launches a game.

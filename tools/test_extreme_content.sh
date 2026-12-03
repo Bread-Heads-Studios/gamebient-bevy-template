@@ -7,6 +7,11 @@
 # test suite there (`data_checks_pass` included: every check at the limits
 # holds whatever the rest of the content says).
 #
+# A level with no kind placed twice (a generated level holds the player
+# alone) has nothing safe to remove: the first Thing is still moved, every
+# tunable end still runs, and the output says `NOT RUN` for the removal
+# instead of passing it.
+#
 # The tunables file comes from the ignored unit test
 # `write_extreme_tunables` (src/game/content/saved.rs), which reads the
 # game's own tunable index, so the script never goes stale when a game adds
@@ -37,23 +42,30 @@ mkdir -p "$copy"
 
 # One Thing moved (the first, 8 px right) and one removed (the last Thing
 # of a kind the level holds more than once, so no one-of-a-kind Thing such
-# as the player or the goal disappears).
-python3 - "$copy/content/level.json" <<'EOF'
+# as the player or the goal disappears). With no such kind nothing is
+# removed, and the summary line carries that as NOT RUN.
+python3 - "$copy/content/level.json" >"$work/level-edit.txt" <<'EOF'
 import collections, json, sys
 path = sys.argv[1]
 with open(path) as f:
     level = json.load(f)
 things = level["things"]
+if not things:
+    sys.exit("level.json holds no Things; nothing to move or remove")
 counts = collections.Counter(t["kind"] for t in things)
 dupes = [i for i, t in enumerate(things) if counts[t["kind"]] > 1]
-if not dupes:
-    sys.exit("level.json has no kind placed twice; nothing safe to remove")
-removed = things.pop(dupes[-1])
+removed = things.pop(dupes[-1]) if dupes else None
 things[0]["at"][0] += 8
 with open(path, "w") as f:
     f.write(json.dumps(level, indent=2) + "\n")
-print(f"level.json: moved {things[0]['id']}, removed {removed['id']}")
+moved = f"moved {things[0]['id']}"
+if removed:
+    print(f"{moved}, removed {removed['id']}")
+else:
+    print(f"{moved}; NOT RUN: removing a Thing (level.json has no kind placed twice)")
 EOF
+level_edit=$(cat "$work/level-edit.txt")
+echo "level.json: $level_edit"
 
 for end in "${ends[@]}"; do
   echo "== every tunable at its $end"
@@ -68,4 +80,4 @@ for end in "${ends[@]}"; do
     game::checks_data::tests::write_extreme_checks --quiet)
   (cd "$copy" && CARGO_TARGET_DIR="$copy_target" cargo test --all-targets --all-features)
 done
-echo "extreme content: cargo test passed for: ${ends[*]}"
+echo "extreme content: cargo test passed for: ${ends[*]} (level.json: $level_edit)"

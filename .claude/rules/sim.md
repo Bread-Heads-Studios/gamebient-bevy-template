@@ -29,10 +29,12 @@ check them yourself on every sim change:
   required `Res` (the verifier has no `UiPlugin`).
 - `FramePlugin` is added in `main.rs` only, never in `GamePlugin`.
 
-After a change that can alter a run, regenerate the fixture and say so in
-the commit:
+After a change that can alter a run, regenerate both fixtures and say so in
+the commit. `cargo test` asks for the first only; the second is the deploy
+build's gate (`build_web.sh`):
 
     cargo run --features verify --bin verify -- --selftest --write tests/fixtures/selftest.gxr
+    tools/build_verify.sh && node tools/verify_fixture.mjs --record tests/fixtures/selftest-wasm.gxr
 
 `src/game/autopilot.rs` and `src/game/record/` are dev-only presentation and
 do not change the sim.

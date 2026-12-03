@@ -118,3 +118,39 @@ fn wasm_fixture_decodes_and_claims_the_selftest_tick_count_native_cannot_verify_
         "the wasm fixture is stale; regenerate it (see docs/replay-verification.md)"
     );
 }
+
+#[test]
+fn the_two_fixtures_record_the_same_run() {
+    // Both fixtures are recordings of one scripted run of this game's sim,
+    // so the header fields the script and the game fix must be equal:
+    // `content` (the test level, the test rules and every tunable's start
+    // value), `ticks` and `seed`. `score` and `checksum` are deliberately
+    // not compared: native libm and wasm may round a transcendental
+    // differently (docs/replay-verification.md, "Two fixtures").
+    //
+    // What this catches natively, before a deploy: a game made from the
+    // template that regenerated `selftest.gxr` (`cargo test` asks for that)
+    // and left `selftest-wasm.gxr` as the template's, which then fails
+    // `build_web.sh`'s replay gate on the first deploy. What it cannot
+    // catch: a sim change that moves none of these fields. Only the wasm
+    // gate sees that, so re-record the wasm fixture after every sim change.
+    let read = |name: &str| {
+        let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        Replay::decode(&bytes).unwrap_or_else(|e| panic!("{path}: {e:?}"))
+    };
+    let native = read("selftest.gxr");
+    let wasm = read("selftest-wasm.gxr");
+    const REGENERATE: &str = "tests/fixtures/selftest-wasm.gxr and selftest.gxr are not \
+         recordings of the same run, so one of them is stale (in a new game, the wasm one \
+         is still the template's). Regenerate both: \
+         `cargo run --features verify --bin verify -- --selftest --write tests/fixtures/selftest.gxr`, \
+         then `bash tools/build_verify.sh && node tools/verify_fixture.mjs --record \
+         tests/fixtures/selftest-wasm.gxr` (see docs/replay-verification.md)";
+    assert_eq!(
+        wasm.content, native.content,
+        "content differs: {REGENERATE}"
+    );
+    assert_eq!(wasm.ticks, native.ticks, "ticks differ: {REGENERATE}");
+    assert_eq!(wasm.seed, native.seed, "seed differs: {REGENERATE}");
+}

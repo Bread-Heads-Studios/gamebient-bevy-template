@@ -74,6 +74,8 @@ echo "  2. git add -A && git commit -m 'chore: initialize $NAME from template'"
 echo "  3. Create the GitHub repo $REPO and push."
 echo "  4. In Vercel: import the repo and set GH_TOKEN (fine-grained PAT, Contents: Read)."
 echo "  5. Tag a release (git tag v0.0.1 && git push --tags) to build cartridge artifacts."
+echo "  6. Before the first push and the first deploy: AGENTS.md, \"New game checklist\""
+echo "     (re-record tests/fixtures/selftest-wasm.gxr once the sim is the game's own)."
 echo
 
 # Remove this script.

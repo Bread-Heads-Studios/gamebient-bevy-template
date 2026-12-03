@@ -587,6 +587,20 @@ mismatch on a long native recording as a port defect without the bisect,
 and know that **verified leaderboards accepting cabinet submissions is an
 open question**, not a solved one.
 
+**Regenerate both, every time.** `cargo test` re-simulates only
+`selftest.gxr`, so after a sim change it asks for that one and says nothing
+about the other, and a stale `selftest-wasm.gxr` then fails `build_web.sh`'s
+gate on the next deploy while CI is green. A game made from the template
+starts with the template's two fixtures and meets this on its first deploy.
+`the_two_fixtures_record_the_same_run` (`tests/selftest.rs`) is the native
+guard: it decodes both files and fails when they disagree on `content` (the
+test level, the test rules and every tunable's start value), `ticks` or
+`seed`, which one scripted run of one sim cannot. It does not compare `score`
+or `checksum` (the libm boundary above), so it cannot see a sim change that
+moves none of the three: a changed rule of movement with the same tunables
+and the same script length still passes it and still fails the gate. The
+commands below are the only complete check.
+
 ```bash
 # regenerate both after a sim change
 cargo run --features verify --bin verify -- --selftest --write tests/fixtures/selftest.gxr
@@ -594,3 +608,35 @@ bash tools/build_verify.sh
 node tools/verify_fixture.mjs --record tests/fixtures/selftest-wasm.gxr
 node tools/verify_fixture.mjs tests/fixtures/selftest-wasm.gxr   # must be matches: true
 ```
+
+## Tests that verify a recording
+
+A test that hands a recording to `verify` or `verify_bytes` records it on
+built-in content: `Scenario::default_level()` (`LevelSource::Test`), or
+`replay::build_builtin_app()` / `app.insert_resource(LevelSource::Test)` on
+a headless app, as `selftest::record_scripted_run` does. Never on a stage:
+`Scenario::new()`, `Scenario::with_level(..)` or a `Level` resource the test
+inserts itself.
+
+The reason is which level the replay names. A run's `content` folds the
+level **hash**, not the level it was played on. Under `LevelSource::Test`
+that is the test level's hash, and the verifier replays it on `test_level()`
+with `test_rules()` and the replay's own start values, whatever `content/`
+holds. A stage runs under `LevelSource::Content`, so its replay names
+`content/level.json` and `content/rules.json` although it was played on the
+stage; the verifier then re-simulates it on the content level, and it
+matches only while `content/` happens to play the same as the stage. That
+can hold by accident (a game whose content level is the player alone, with
+the rest generated), and it stops holding at the first level or rules
+edit: `tools/test_extreme_content.sh` fails such a test in CI. The
+verdict is also wrong in kind: a stage's replay can report
+`is_default_content: true` for a level nobody shipped.
+
+`a_run_recorded_on_the_built_in_level_verifies` (`tests/scenario.rs`) is the
+shape to copy. For a game-specific setup, insert the game's own resources
+on `Scenario::default_level()`'s app before `start()`. A recording made on
+the shipped content itself (an untouched `build_headless_app()`, as
+`replay::tests::record_on_shipped_content` does) is the other valid shape:
+it is played on the level it names. A test that only asserts a refusal
+(`verify_bytes(..) == Err(Refused::Edited)`) never re-simulates, so its
+stage does not matter.
