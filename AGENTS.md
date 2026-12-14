@@ -384,6 +384,87 @@ A game whose states are named differently (`MainMenu`, `ItemKey`, a flat
 and the three `use` paths at the top of `first_play.rs`; nothing else in
 that file names a state.
 
+## Retry, best score and the demo card
+
+Four behaviours every game has, so a player never hits a dead end and a
+host can sell. Each is small; a game ported from an older template matches
+them by name.
+
+- **One-press retry** (`src/ui/menu.rs`). On `GameOver` and `DemoEnd`,
+  Confirm (A, Start, Enter, or a tap on the game) goes straight to
+  `GameState::Playing`, and B (`X` on a keyboard) goes to the title.
+  `menu_input` reads `GameInput` for it because `MenuInput::confirm`
+  includes B: the retry press is `menu.tap || primary_just_pressed ||
+  start_just_pressed`, B is `secondary_just_pressed`, and the pure
+  `end_card_target(retry, back)` names the target. Retry keeps
+  `Pace::Settled` (`menu.press_into(retry, .., Pace::Settled, Playing)`),
+  so a mashed button cannot skip the score, and a B pressed while the card
+  is still fading in is dropped, not held. `Playing` is entered through
+  the fade, so `OnEnter(Playing)` runs the same `BeginRun` chain as from
+  the title: put no run-start reset in a `Menu`-only system. The prompt is
+  `menu::CONTINUE_PROMPT` / `demo_end::RESTART_PROMPT` (`PRESS ENTER TO
+  PLAY AGAIN`, `ButtonPrompt`) with `menu::TITLE_HINT` (`X: TITLE`,
+  `KeyCopy`, listed in `fonts::tests::fitted_key_copy`) under it, both
+  spawned by `menu::spawn_end_prompt`. A game that confirms elsewhere
+  (name entry, a leaderboard screen) routes retry from the last of them.
+- **Best score kept between launches** (`src/game/best.rs`). Web:
+  `localStorage` key `gx:<crate name>:best` (`best_key()`, crate name from
+  `CARGO_PKG_NAME`, same shape as `gx:<crate>:how-to-seen`), the value a
+  decimal integer; unreadable or damaged is 0. Native: the cabinet frame's
+  best-score file (`frame::best_score`, the same file the marquee reads).
+  `BestScorePlugin` (added in `main.rs`, never in `GamePlugin`, so the
+  verifier and replay tests touch no storage) loads it into
+  `GameData::high_score` at `Startup` (`load_best`) and writes it from
+  `Update` outside `Playing` when it changed (`persist_best`). The pure
+  parts (`parse_best`, `format_best`, `beats`, `better_of`) are unit
+  tested; `beats(higher_is_better, best, score)` is strict, and a game
+  whose score is better when lower sets `scoring::HIGHER_SCORE_IS_BETTER`
+  to false. `high_score` moves up during a run, so **NEW BEST** reads
+  `GameData::is_new_best()`: the score against `GameData::best_at_start`,
+  which `reset_game_data` (in `BeginRun`) sets to the best the run started
+  with. Strictly better only; a tie, or a first run scoring 0, is not one.
+  A game with its own score resource keeps the same three pieces: a
+  `best_at_start` the run-start reset sets, the strict compare, and the
+  plugin loading and saving the number its title shows.
+- **No `.meta` requests** (`src/main.rs`). `DefaultPlugins` sets
+  `AssetPlugin { meta_check: AssetMetaCheck::Never, .. }`; nothing ships
+  `.meta` files and each probe is a 404 on the web.
+- **The demo card sells** (`src/game/demo.rs`, `src/ui/demo_end.rs`).
+  `demo_end` posts `{"score":<run score>,"best":<best, this run included>}`
+  (`demo::demo_end_data`; integers, the host reads them from the event's
+  `data`), and the DEMO OVER card shows the score, and the best or NEW BEST,
+  above the same one-press retry prompt.
+
+## The loader (`index.html`)
+
+- `<link rel="modulepreload">` for the JS and `<link rel="preload" as="fetch">`
+  for the wasm start both downloads with the HTML parse; the loader then
+  fetches them in parallel (`Promise.all`). `build_web.sh` rewrites the
+  hrefs to the hashed files, and the wasm one (the `data-gx-wasm` line) and
+  the `const WASM_BR = null; /* gx:wasm-br */` line to the `.br` file, so
+  there is no `HEAD` probe: Vercel serves a `.br` with `Content-Encoding: br`
+  (`vercel.json`). A server that does not (a local `http.server`) hands
+  the loader bytes that do not compile, and it falls back to the plain
+  `.wasm`, which is always shipped. If you move the `WASM_BR` line, keep
+  `data-gx-wasm` on the preload: `build_web.sh` fails the build when
+  either rewrite finds nothing.
+- Two messages go to the embedding host with `postMessage`, before the
+  engine exists (the glue starts with it): `{type:"gx:game_ready", v:1,
+  ms}` when "Click to Start" is on screen (`ms` is `performance.now()`:
+  milliseconds since navigation start), and `{type:"gx:game_error", v:1,
+  stage, message}` from the loader's error screen (`stage` `load` or
+  `start`) and from `window.onerror` / `unhandledrejection` (`stage`
+  `runtime`, at most five, a wasm panic included). The target is a host the
+  `GX_HOST_ORIGINS` list accepts: the page that last messaged the game, or
+  the embedder's origin (`ancestorOrigins`, else the referrer); messages
+  wait until one is known. Unframed pages post nothing.
+- "Click to Start" stays. It is the user gesture that unlocks audio in
+  this frame. `?instant=1` does not give the frame one (a host's press
+  arrives as a `postMessage`, which is not a user activation), so skipping
+  the gate would start the game silent on some browsers. Revisit only with
+  a host that delegates activation (`allow="autoplay"` plus a real press
+  forwarded as input) and a test on iOS Safari.
+
 ## Content kit
 
 Level layout, saved tunable values, sprites and audio live as files in

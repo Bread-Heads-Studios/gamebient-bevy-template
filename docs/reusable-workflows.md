@@ -55,11 +55,18 @@ jobs:
 `game-ci.yml`: `runner` (label or JSON array, default `ubuntu-latest`),
 `timeout_minutes` (75), `cutter_test_modules` (`test_cut_clips`; Dive Rise and
 Tire Stack pass `test_cut_clips test_trailer`), `look_2d_check` (true; Voidrunner
-passes false), `extra_test_commands` (shell, default empty).
+passes false), `asset_check_fail` (false: a string literal passed to an
+asset `load` call in `src/` that names a file missing from `assets/` is a
+warning; true makes it fail), `extra_test_commands` (shell, default empty).
 
 `game-deploy.yml`: `production`, `vercel_org_id`, `vercel_project_id` (empty
-skips the job), `runner`, `timeout_minutes` (45); secret `VERCEL_TOKEN` via
-`secrets: inherit`.
+skips the job), `runner`, `timeout_minutes` (45), `wasm_budget_mb` (6: the
+deploy prints each bundle's brotli wasm size and fails above this; 0 only
+prints), `metadata_gate` (true: the deploy fails first, before building, when
+`assets/info.json` has `PLACEHOLDER`, a version ending `+unknown`, or a
+`game_url` equal to `demo_url`); secret `VERCEL_TOKEN` via `secrets: inherit`.
+Games pin `@workflows-v2`, so these gates apply to a game only once that tag
+moves.
 
 `game-release.yml`: `binary` (required, cargo bin name), `artifact_name`
 (file prefix package.sh uses, default `binary`; BeerPong: `binary: table_titans`,

@@ -39,6 +39,22 @@ on:
       timeout_minutes:
         type: number
         default: 45
+      wasm_budget_mb:
+        description: >-
+          Largest allowed brotli-compressed wasm, in MiB (decimals allowed).
+          The deploy prints each bundle's size and fails above this. Generous
+          by default: the fleet's bundles are 3 to 5 MiB today. 0 disables
+          the failure (the size is still printed).
+        type: number
+        default: 6
+      metadata_gate:
+        description: >-
+          Fail the deploy when assets/info.json still has a PLACEHOLDER, a
+          version ending +unknown, or a game_url equal to demo_url (so
+          there is nothing to buy). Set false only for a game that is not
+          meant to be minted.
+        type: boolean
+        default: true
     secrets:
       VERCEL_TOKEN:
         description: Vercel token, passed by secrets inherit.
@@ -65,6 +81,32 @@ jobs:
       PROD: ${{ inputs.production }}
     steps:
       - uses: actions/checkout@v4
+
+      # First, so a game with placeholder metadata fails in seconds, before
+      # any build minutes are spent. Inline (python3 ships on every runner),
+      # because a reusable workflow cannot rely on a script in the caller.
+      - name: Metadata gate (assets/info.json)
+        if: inputs.metadata_gate
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          info = json.load(open("assets/info.json"))
+          props = info.get("properties", {})
+          bad = []
+          if "PLACEHOLDER" in json.dumps(info):
+              bad.append("assets/info.json still contains PLACEHOLDER text")
+          version = str(props.get("version", ""))
+          if version.endswith("+unknown"):
+              bad.append("properties.version " + repr(version) + " ends with +unknown")
+          game, demo = props.get("game_url"), props.get("demo_url")
+          if game and demo and game.rstrip("/") == demo.rstrip("/"):
+              bad.append("properties.game_url equals demo_url (" + game + "): the full game is the demo")
+          for b in bad:
+              print("::error file=assets/info.json::" + b)
+          if bad:
+              sys.exit("metadata gate failed: fix assets/info.json (generating-cartridge-metadata skill)")
+          print("metadata gate passed")
+          PY
 
       # Self-hosted: checkout's `git clean` wipes target/, so point it at the
       # runner's build cache, which survives between runs. The scripts hardcode
@@ -130,6 +172,37 @@ jobs:
           prod=()
           [ "$PROD" = true ] && prod=(--prod)
           vercel build "${prod[@]}" --token "$VERCEL_TOKEN"
+
+      # build_web.sh leaves both bundles in dist/ (the demo) and dist/full/.
+      - name: Wasm size budget (brotli)
+        env:
+          BUDGET_MIB: ${{ inputs.wasm_budget_mb }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, sys
+          budget = float(os.environ["BUDGET_MIB"]) * 1024 * 1024
+          rows, over = [], []
+          for bundle in ("dist", "dist/full"):
+              found = sorted(glob.glob(bundle + "/gamebient-game_bg.????????.wasm.br"))
+              if not found:
+                  print("::warning::no brotli wasm in " + bundle + " (build_web.sh could not brotli it)")
+                  continue
+              for path in found:
+                  size = os.path.getsize(path)
+                  rows.append((path, size))
+                  print("brotli wasm  %-60s %9d bytes  %.2f MiB" % (path, size, size / 1048576))
+                  if budget > 0 and size > budget:
+                      over.append((path, size))
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a") as f:
+                  f.write("### Brotli wasm size (budget %s MiB)\n\n| file | bytes | MiB |\n|---|---|---|\n" % os.environ["BUDGET_MIB"])
+                  for path, size in rows:
+                      f.write("| `%s` | %d | %.2f |\n" % (path, size, size / 1048576))
+          for path, size in over:
+              print("::error::%s is %.2f MiB, over the %s MiB budget (input wasm_budget_mb)" % (path, size / 1048576, os.environ["BUDGET_MIB"]))
+          sys.exit(1 if over else 0)
+          PY
 
       - name: Deploy
         run: |

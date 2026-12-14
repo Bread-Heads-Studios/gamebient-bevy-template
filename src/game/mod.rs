@@ -5,6 +5,7 @@ use bevy::prelude::*;
 pub mod audio;
 #[cfg(feature = "autopilot")]
 pub mod autopilot;
+pub mod best;
 pub mod checks_data;
 pub mod content;
 pub mod demo;
@@ -358,6 +359,8 @@ fn reset_game_data(mut data: ResMut<scoring::GameData>) {
     let high_score = data.high_score;
     *data = scoring::GameData::default();
     data.high_score = high_score;
+    // The bar NEW BEST is judged against (`GameData::is_new_best`).
+    data.best_at_start = high_score;
 }
 
 /// Despawns the pause overlay when leaving Playing (e.g. quit while paused).

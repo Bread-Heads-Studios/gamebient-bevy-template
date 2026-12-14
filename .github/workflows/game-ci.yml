@@ -38,6 +38,16 @@ on:
           Set false for a 3D game that uses bevy_pbr (Voidrunner).
         type: boolean
         default: true
+      asset_check_fail:
+        description: >-
+          Fail (instead of warn) when a string literal passed to an asset
+          load call in src/ names a file that is not under assets/. Best
+          effort: it reads `load("..")`, `load::<T>("..")`,
+          `load_with_settings("..")`, `loop_file("..")` and
+          `sting_file("..")` literals only, so a path built with `format!`
+          or held in a variable is not seen.
+        type: boolean
+        default: false
       extra_test_commands:
         description: >-
           Optional shell commands run after the standard tests, in the repo
@@ -190,6 +200,44 @@ jobs:
 
       - name: wasm-bindgen version script tests
         run: tools/test_wasm_bindgen_version.sh
+
+      # Best effort (see the `asset_check_fail` input): a game that names an
+      # asset it does not ship asks for it at runtime and gets a 404 on web.
+      - name: Asset paths referenced from src/ exist
+        env:
+          ASSET_CHECK_FAIL: ${{ inputs.asset_check_fail }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          # Best effort: a string literal passed straight to an asset load call in src/
+          # must name a file that exists under assets/. Skips format strings, URLs,
+          # absolute paths, `#[cfg(test)]` tails and dev-only code (bin/, autopilot,
+          # record). Loads through a variable or `format!` are not seen.
+          CALL = re.compile(
+              r'\b(?:load|load_with_settings|loop_file|sting_file)\s*(?:::<[^>]*>)?\(\s*"([^"{}]+)"'
+          )
+          SKIP = ("src/bin", "src/game/autopilot", "src/game/record")
+          missing = []
+          for root, _, files in os.walk("src"):
+              for f in sorted(files):
+                  path = os.path.join(root, f).replace(os.sep, "/")
+                  if not f.endswith(".rs") or path.startswith(SKIP):
+                      continue
+                  text = open(path, encoding="utf-8", errors="replace").read()
+                  text = text.split("#[cfg(test)]", 1)[0]
+                  text = "\n".join("" if l.lstrip().startswith("//") else l for l in text.split("\n"))
+                  for m in CALL.finditer(text):
+                      rel = m.group(1).split("#", 1)[0]
+                      if rel.startswith("/") or "://" in rel:
+                          continue
+                      if not os.path.exists(os.path.join("assets", rel)):
+                          line = text.count("\n", 0, m.start()) + 1
+                          missing.append((path, line, rel))
+          for path, line, rel in missing:
+              print(f"::warning file={path},line={line}::asset not found under assets/: {rel}")
+          print(f"asset path check: {len(missing)} referenced path(s) not found")
+          sys.exit(1 if missing and os.environ.get("ASSET_CHECK_FAIL") == "true" else 0)
+          PY
 
       - name: Game-specific extra tests
         if: inputs.extra_test_commands != ''
