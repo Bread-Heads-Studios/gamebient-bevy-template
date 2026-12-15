@@ -183,7 +183,8 @@ jobs:
           budget = float(os.environ["BUDGET_MIB"]) * 1024 * 1024
           rows, over = [], []
           for bundle in ("dist", "dist/full"):
-              found = sorted(glob.glob(bundle + "/gamebient-game_bg.????????.wasm.br"))
+              # Games rename the bundle with --out-name (voidrunner_bg, table_titans_bg).
+              found = sorted(glob.glob(bundle + "/*_bg.????????.wasm.br"))
               if not found:
                   print("::warning::no brotli wasm in " + bundle + " (build_web.sh could not brotli it)")
                   continue
