@@ -31,11 +31,9 @@
 //! system; emit a message. `chip.rs`, `tracker.rs` and `house.rs` are copied
 //! verbatim from the template.
 
-pub mod chip;
-pub mod house;
 pub mod songs;
-pub mod synth;
-pub mod tracker;
+// The house chip lives in gamebient-kit; re-exported so `audio::chip` etc. keep working.
+pub use gx_audio::{chip, house, synth, tracker};
 
 use bevy::audio::{PlaybackMode, Volume};
 use bevy::prelude::*;
