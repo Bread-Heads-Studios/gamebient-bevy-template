@@ -677,8 +677,10 @@ These cost real debugging time on the project this template was extracted from:
   it, and a game with any other capture feature makes it imply `capture` in
   `Cargo.toml` (docs/conventions.md, "Capture builds stay windowed"). `GX_WINDOW_SIZE=WxH`
   forces a window of that size on any native build.
-- **`chip.rs`, `tracker.rs` and `house.rs` are verbatim copies** (`tools/frame-accept.sh
-  --check-copies`). The house sting is also hash-pinned; a game that wants a
+- **The house chip (`chip`, `tracker`, `house`, `synth`) comes from
+  `gx-audio` in gamebient-kit**, re-exported from `src/game/audio/mod.rs`.
+  Change it there and bump the tag; older games still carry verbatim copies
+  (`tools/frame-accept.sh --check-copies`). The house sting is also hash-pinned; a game that wants a
   different studio sound is wrong, that sound is the label.
 - **`src/game/rules/` is a verbatim copy** (`tools/frame-accept.sh
   --check-copies`): a game changes only `src/game/rule_table.rs`. Rule

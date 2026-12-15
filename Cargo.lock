@@ -2521,6 +2521,7 @@ dependencies = [
  "cosmic-text",
  "gamebient-input",
  "getrandom",
+ "gx-audio",
  "js-sys",
  "jsonschema",
  "rand",
@@ -2754,6 +2755,14 @@ checksum = "b62d5865c036cb1393e23c50693df631d3f5d7bcca4c04fe4cc0fd592e74a782"
 dependencies = [
  "euclid",
  "svg_fmt",
+]
+
+[[package]]
+name = "gx-audio"
+version = "0.1.0"
+source = "git+https://github.com/Bread-Heads-Studios/gamebient-kit?tag=v0.1.0#5bdb2e924cc7c6bd6e9b0e302da81da40799b216"
+dependencies = [
+ "bevy",
 ]
 
 [[package]]

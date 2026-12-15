@@ -404,8 +404,11 @@ def check_copies(game_arg):
     exact("src/ui/fit.rs", "src/fit.rs" if flat else "src/ui/fit.rs")
     # The house chip, the tracker and the shared studio sting: a game
     # composes in songs.rs and mod.rs, never here.
+    # The template now takes them from gamebient-kit (gx-audio); a game still
+    # carrying its own copy is checked only while the template has one.
     for f in ("chip.rs", "tracker.rs", "house.rs"):
-        exact(f"src/game/audio/{f}", f"src/audio/{f}" if flat else f"src/game/audio/{f}")
+        if (TEMPLATE / "src/game/audio" / f).exists():
+            exact(f"src/game/audio/{f}", f"src/audio/{f}" if flat else f"src/game/audio/{f}")
     exact_tree("src/game/record", "src/record" if flat else "src/game/record")
     # Rules as data: the interpreter, its checker and the shared cases are
     # verbatim copies (a game owns only src/game/rule_table.rs). A game that

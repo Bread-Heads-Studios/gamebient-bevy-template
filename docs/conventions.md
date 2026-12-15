@@ -543,7 +543,7 @@ The fleet rules are in the workspace spec
 (`docs/plans/2026-10-30-audio-identity-pass.md`) and each game writes its
 own `docs/audio-identity.md` (this template's is the form).
 
-**The house chip.** `src/game/audio/chip.rs` models the ColecoVision's TI
+**The house chip.** `chip` (gamebient-kit `gx-audio`, re-exported as `game::audio::chip`) models the ColecoVision's TI
 SN76489: three square tones, one noise voice (white or periodic; three rates
 or clocked by tone 3) and sixteen 2 dB volume steps. Chip games render all
 their music and SFX through it, so the fleet sounds like one console and a
@@ -552,7 +552,7 @@ wobbling pitch, drums are shaped noise. Authored-track games (Hunted,
 voidrunner, Gravestone, the Suno-scored ocean games) are exempt from the
 chip but not from the rest of these rules.
 
-**Songs.** `src/game/audio/tracker.rs` renders a `Song` (bpm, bars, four
+**Songs.** `tracker` (also `gx-audio`) renders a `Song` (bpm, bars, four
 voice strings, `const` instruments) to an in-memory WAV of exactly its bars,
 normalized to -12 dBFS for loops and -3 dBFS for stings, then `MASTER_GAIN`.
 Compose in `src/game/audio/songs.rs`. Notation, one string per voice,
