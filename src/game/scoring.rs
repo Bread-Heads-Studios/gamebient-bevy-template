@@ -51,7 +51,12 @@ pub struct ScoreEvent {
 #[derive(Resource)]
 pub struct GameData {
     pub score: u32,
+    /// The best score: loaded at boot (`game::best`), kept across runs.
     pub high_score: u32,
+    /// What `high_score` was when this run began (`reset_game_data`). The
+    /// end card's NEW BEST compares against it, because `high_score` itself
+    /// moves up during the run.
+    pub best_at_start: u32,
     pub lives: u32,
 }
 
@@ -60,6 +65,7 @@ impl Default for GameData {
         Self {
             score: 0,
             high_score: 0,
+            best_at_start: 0,
             lives: 3,
         }
     }
@@ -75,6 +81,12 @@ impl GameData {
         if self.score > self.high_score {
             self.high_score = self.score;
         }
+    }
+
+    /// Whether this run's score is a record: strictly better than the best
+    /// the run started with, in the game's score order. A tie is not one.
+    pub fn is_new_best(&self) -> bool {
+        super::best::beats(HIGHER_SCORE_IS_BETTER, self.best_at_start, self.score)
     }
 }
 
@@ -155,6 +167,25 @@ mod tests {
     }
 
     #[test]
+    fn new_best_is_strictly_above_the_best_the_run_started_with() {
+        let mut d = GameData {
+            high_score: 100,
+            best_at_start: 100,
+            ..GameData::default()
+        };
+        d.add_score(100);
+        assert!(!d.is_new_best(), "a tie is not a new best");
+        d.add_score(1);
+        assert!(d.is_new_best());
+        assert_eq!(d.high_score, 101, "the live best moved; the bar did not");
+        let first_ever = GameData::default();
+        assert!(!first_ever.is_new_best(), "a 0 score is never a new best");
+        let mut first_ever = first_ever;
+        first_ever.add_score(1);
+        assert!(first_ever.is_new_best());
+    }
+
+    #[test]
     fn leaderboard_score_is_score_for_the_template() {
         let d = GameData {
             score: 42,
@@ -175,6 +206,7 @@ mod tests {
         let high_score = d.high_score;
         d = GameData::default();
         d.high_score = high_score;
+        d.best_at_start = high_score;
 
         // Score and lives reset; high score survives.
         assert_eq!(d.score, 0);

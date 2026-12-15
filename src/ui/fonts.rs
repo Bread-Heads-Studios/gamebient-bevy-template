@@ -266,7 +266,7 @@ mod tests {
     /// `Face::fitted` (on `widest_key_copy`), as written for the keyboard.
     /// `fitted()` checks each device's wording of it. A game lists its own.
     fn fitted_key_copy() -> Vec<(&'static Face, &'static str)> {
-        vec![(&BODY, menu::CONTROLS)]
+        vec![(&BODY, menu::CONTROLS), (&BODY, menu::TITLE_HINT)]
     }
 
     /// The shaped width of `text` in `face`, in ems (`ui::font_metrics`).

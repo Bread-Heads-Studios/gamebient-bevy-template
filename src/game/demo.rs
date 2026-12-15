@@ -37,6 +37,16 @@ pub fn demo_reached(data: &GameData) -> bool {
     data.score >= DEMO_CAP
 }
 
+/// The `demo_end` host event's JSON: the run's score and the best (this run
+/// included), so the host's buy prompt can show them. Integers only.
+pub fn demo_end_data(data: &GameData) -> String {
+    format!(
+        r#"{{"score":{},"best":{}}}"#,
+        data.score,
+        data.high_score.max(data.score)
+    )
+}
+
 /// Ends the run at the cut: latches `RunOver` so this is the last simulated
 /// tick (the sim freezes, like `sim::end_run`), tells the host, and leaves
 /// `Playing` through the fade when there is one, or `NextState` when there
@@ -54,7 +64,7 @@ pub fn end_demo(
     over.0 = true;
     out.write(HostEvent::Custom {
         name: "demo_end".into(),
-        data: "{}".into(),
+        data: demo_end_data(&data),
     });
     match fade {
         Some(mut fade) => {
@@ -91,6 +101,21 @@ mod tests {
         assert!(demo_reached(&at));
     }
 
+    #[test]
+    fn the_demo_end_event_carries_score_and_best() {
+        let data = GameData {
+            score: 1200,
+            high_score: 1500,
+            ..Default::default()
+        };
+        assert_eq!(demo_end_data(&data), r#"{"score":1200,"best":1500}"#);
+        let fresh = GameData {
+            score: 1200,
+            ..Default::default()
+        };
+        assert_eq!(demo_end_data(&fresh), r#"{"score":1200,"best":1200}"#);
+    }
+
     #[cfg(feature = "demo")]
     #[test]
     fn reaching_the_cap_ends_the_run_into_demo_end_and_tells_the_host() {
@@ -125,7 +150,9 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(custom.len(), 1, "exactly one demo_end event");
-        assert!(matches!(&custom[0], HostEvent::Custom { data, .. } if data == "{}"));
+        assert!(
+            matches!(&custom[0], HostEvent::Custom { data, .. } if data == &format!(r#"{{"score":{DEMO_CAP},"best":{DEMO_CAP}}}"#))
+        );
     }
 
     #[cfg(feature = "demo")]

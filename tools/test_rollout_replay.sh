@@ -1127,7 +1127,7 @@ pub fn planned_taps() -> u32 {
     0
 }
 BOT
-perl -0pi -e 's/^use bevy::prelude::\*;\nuse gamebient_game::\{assets, display, game, look, ui\};\n/mod assets;\n#[cfg(any(feature = "record", feature = "autopilot"))]\nmod bot;\nmod display;\nmod frame;\nmod game;\nmod look;\nmod ui;\n\nuse bevy::prelude::*;\n/' "$COPY_M/src/main.rs"
+perl -0pi -e 's/^use bevy::prelude::\*;\nuse gamebient_game::\{assets, display, game, look, ui\};\n/mod assets;\n#[cfg(any(feature = "record", feature = "autopilot"))]\nmod bot;\nmod display;\nmod frame;\nmod game;\nmod look;\nmod ui;\n\nuse bevy::prelude::*;\n/m' "$COPY_M/src/main.rs"
 grep -q '^mod assets;$' "$COPY_M/src/main.rs" \
   || fail "(m) setup: main.rs did not get its pre-port mod block back"
 grep -q '^#\[cfg(any(feature = "record", feature = "autopilot"))\]$' "$COPY_M/src/main.rs" \

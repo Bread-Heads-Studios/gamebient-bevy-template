@@ -85,6 +85,19 @@ bundle() {
     else
         echo "WARNING: node not found; skipping brotli compression." >&2
     fi
+
+    # Write the final wasm URL into the page, so the loader needs no HEAD
+    # probe: the .br (served with Content-Encoding: br by vercel.json) when
+    # there is one, with the plain file as the loader's fallback. The preload
+    # link must name the same file the loader fetches.
+    if [ -f "$out/${wasm_out}.br" ]; then
+        sed -i.bak -e "s#^\(.*const WASM_BR = \)null;\(.*\)\$#\1'./${wasm_out}.br';\2#" \
+                   -e "/data-gx-wasm/ s#${wasm_out}\"#${wasm_out}.br\"#" "$out/index.html" && rm -f "$out/index.html.bak"
+        grep -q "const WASM_BR = './${wasm_out}.br'" "$out/index.html" \
+            || { echo "ERROR: index.html has no WASM_BR line to rewrite" >&2; exit 1; }
+        grep -q "${wasm_out}.br\" as=\"fetch\"" "$out/index.html" \
+            || { echo "ERROR: index.html has no wasm preload line to rewrite" >&2; exit 1; }
+    fi
 }
 
 # Fresh output: the full bundle lives inside dist/, so stale files from a

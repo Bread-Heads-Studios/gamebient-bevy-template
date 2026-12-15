@@ -6,16 +6,15 @@ use bevy::prelude::*;
 
 use crate::game::scoring::GameData;
 use crate::ui::backdrop::spawn_backdrop;
-use crate::ui::card::{CardLookExt, S1, S2, S4, S6, card, card_with, chip_node, intro};
+use crate::ui::card::{CardLookExt, S2, S4, S6, card, card_with, chip_node, intro};
 use crate::ui::fonts::{BODY, DISPLAY};
-use crate::ui::menu::{MenuRoot, PROMPT_PULSE, TITLE, best_label};
+use crate::ui::menu::{MenuRoot, TITLE, best_label};
 use crate::ui::theme::{
-    self, BADGE, BADGE_ROLES, CHIP, CHIP_ROLES, CORAL, MUTED, PAPER, RAIL, RAIL_ROLES, SIGNAL,
-    TITLE_SHADOW,
+    self, BADGE, BADGE_ROLES, CHIP, CHIP_ROLES, CORAL, MUTED, PAPER, SIGNAL, TITLE_SHADOW,
 };
 
 pub const DEMO_HEADLINE: &str = "DEMO OVER";
-pub const RESTART_PROMPT: &str = "PRESS ENTER TO RESTART";
+pub const RESTART_PROMPT: &str = "PRESS ENTER TO PLAY AGAIN";
 /// TEMPLATE NOTE: name the unit the full game has more of ("MORE HOLES",
 /// "EVERY SONG", "ALL FIVE SHIFTS").
 pub const FULL_GAME_LINE: &str = "THE FULL GAME HAS MORE LEVELS";
@@ -39,6 +38,7 @@ pub fn spawn_demo_end(mut commands: Commands, data: Res<GameData>) {
     let own = own_line(TITLE);
     let score = data.score.to_string();
     let best = best_label(data.high_score);
+    let new_best = data.is_new_best();
     commands
         .spawn((
             MenuRoot,
@@ -87,26 +87,17 @@ pub fn spawn_demo_end(mut commands: Commands, data: Res<GameData>) {
                         body.spawn((Text::new("SCORE"), BODY.font(16.0), TextColor(MUTED)));
                         body.spawn((Text::new(score), DISPLAY.font(64.0), TextColor(PAPER)));
                     });
-                    card.spawn(card_with(&CHIP, chip_node()))
-                        .card_look(&CHIP, &CHIP_ROLES)
-                        .with_child((Text::new(best), BODY.font(16.0), TextColor(SIGNAL)));
+                    if new_best {
+                        card.spawn(card_with(&BADGE, chip_node()))
+                            .card_look(&BADGE, &BADGE_ROLES)
+                            .with_child((Text::new("NEW BEST"), BODY.font(16.0), TextColor(CORAL)));
+                    } else {
+                        card.spawn(card_with(&CHIP, chip_node()))
+                            .card_look(&CHIP, &CHIP_ROLES)
+                            .with_child((Text::new(best), BODY.font(16.0), TextColor(SIGNAL)));
+                    }
                 });
-            root.spawn(card_with(
-                &RAIL,
-                Node {
-                    padding: UiRect::axes(Val::Px(S4), Val::Px(S2)),
-                    margin: UiRect::top(Val::Px(S1)),
-                    ..default()
-                },
-            ))
-            .card_look(&RAIL, &RAIL_ROLES)
-            .with_child((
-                Text::new(RESTART_PROMPT),
-                BODY.fitted(RESTART_PROMPT, 24.0),
-                TextColor(PAPER),
-                PROMPT_PULSE,
-                crate::ui::first_play::ButtonPrompt,
-            ));
+            crate::ui::menu::spawn_end_prompt(root, RESTART_PROMPT);
         });
 }
 

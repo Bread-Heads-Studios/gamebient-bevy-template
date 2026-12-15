@@ -4,6 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <title>Gamebient Game</title>
+    <!-- Start both downloads with the HTML parse. build_web.sh rewrites these
+         two hrefs to the content-hashed files, and the wasm one (the
+         data-gx-wasm line) to the .br file the loader will ask for, so the
+         preload and the loader's fetch are the same request. -->
+    <link rel="modulepreload" href="./gamebient-game.js">
+    <link rel="preload" href="./gamebient-game_bg.wasm" as="fetch" type="application/wasm" crossorigin="anonymous" data-gx-wasm>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         html, body {
@@ -145,6 +151,57 @@
             if (press) window.__gxUnlock();
         });
 
+        // --- Loader events to the host: gx:game_ready / gx:game_error ---
+        // Same channel as the glue (window.postMessage to the embedding
+        // page), but the glue only starts with the engine, and these must
+        // work before it (and when it never does). The target is a host the
+        // allow-list above accepts: the page that has already messaged us,
+        // else the embedder's origin (ancestorOrigins / referrer). Anything
+        // posted before a host is known waits and is flushed when one is.
+        //   {type:'gx:game_ready', v:1, ms}            ms since navigation
+        //       start, when "Click to Start" (engine ready) is on screen
+        //   {type:'gx:game_error', v:1, stage, message}  stage: 'load' (the
+        //       loader's error screen), 'start' (init failed) or 'runtime'
+        //       (window.onerror / unhandledrejection)
+        var gxHostTarget = null; // { source, origin }
+        var gxPending = [];
+        function gxEmbedderOrigin() {
+            try {
+                if (window.parent === window) return null;
+                var o = (location.ancestorOrigins && location.ancestorOrigins[0]) ||
+                        (document.referrer ? new URL(document.referrer).origin : null);
+                return o && GX_HOST_ORIGINS.test(o) ? o : null;
+            } catch (_) { return null; }
+        }
+        function gxFlush() {
+            var t = gxHostTarget;
+            if (!t) {
+                var o = gxEmbedderOrigin();
+                if (o) t = { source: window.parent, origin: o };
+            }
+            if (!t) return;
+            var queued = gxPending; gxPending = [];
+            queued.forEach(function(m) { try { t.source.postMessage(m, t.origin); } catch (_) {} });
+        }
+        function gxPost(msg) {
+            if (window.parent === window && !gxHostTarget) return; // not framed
+            if (gxPending.length < 16) gxPending.push(msg);
+            gxFlush();
+        }
+        window.addEventListener('message', function(e) {
+            if (!e.source || e.source === window || !GX_HOST_ORIGINS.test(e.origin)) return;
+            gxHostTarget = { source: e.source, origin: e.origin };
+            gxFlush();
+        });
+        var gxErrorsSent = 0;
+        function gxReportError(stage, message) {
+            if (gxErrorsSent >= 5) return;
+            gxErrorsSent++;
+            gxPost({ type: 'gx:game_error', v: 1, stage: stage, message: String(message || 'unknown').slice(0, 300) });
+        }
+        window.__gxPost = gxPost;
+        window.__gxReportError = gxReportError;
+
         function isWasmNoise(msg) {
             return typeof msg === 'string' && (
                 msg.includes('Using exceptions for control flow') ||
@@ -153,11 +210,27 @@
                 msg.includes('RuntimeError: unreachable')
             );
         }
+        // A wasm panic surfaces as "RuntimeError: unreachable": hidden from
+        // the console as before, but the host is told (the game is dead).
+        function isWasmPanic(msg) {
+            return typeof msg === 'string' && msg.includes('RuntimeError: unreachable');
+        }
         window.addEventListener('error', function(e) {
-            if (isWasmNoise(e.message)) { e.preventDefault(); return; }
+            if (isWasmNoise(e.message)) {
+                if (isWasmPanic(e.message)) gxReportError('runtime', e.message);
+                e.preventDefault();
+                return;
+            }
+            gxReportError('runtime', e.message || (e.error && e.error.message));
         });
         window.addEventListener('unhandledrejection', function(e) {
-            if (isWasmNoise(e.reason?.message)) { e.preventDefault(); return; }
+            var m = e.reason?.message;
+            if (isWasmNoise(m)) {
+                if (isWasmPanic(m)) gxReportError('runtime', m);
+                e.preventDefault();
+                return;
+            }
+            gxReportError('runtime', m || e.reason);
         });
     </script>
 
@@ -170,7 +243,8 @@
         const audioUnlock = document.getElementById('audio-unlock');
         const gameCanvas = document.getElementById('game');
 
-        function showError(msg) {
+        function showError(msg, stage) {
+            window.__gxReportError?.(stage || 'load', msg);
             errorMsg.textContent = msg;
             errorOverlay.style.display = 'flex';
             loadingOverlay.style.display = 'none';
@@ -221,48 +295,59 @@
             if (window.webkitAudioContext) window.webkitAudioContext = Patched;
         }
 
-        const { default: init } = await import('./gamebient-game.js');
+        // The wasm URLs. build_web.sh rewrites the first to the hashed file
+        // and the second line to the hashed .br, so the loader asks for the
+        // final URL straight away (no HEAD probe round trip). Vercel serves a
+        // .br with Content-Encoding: br (vercel.json). A server that does not
+        // (a local static server) hands over bytes that do not compile; the
+        // loader then falls back to the plain file, which is always shipped.
+        const WASM_PLAIN = './gamebient-game_bg.wasm';
+        const WASM_BR = null; /* gx:wasm-br */
 
-        // Prefer the brotli-compressed wasm when the server actually serves
-        // it with Content-Encoding: br (production). Falls back transparently
-        // for local dev (python3 -m http.server) where the .br file either
-        // doesn't exist or lacks the header.
-        let wasmUrl;
-        try {
-            const probe = await fetch('./gamebient-game_bg.wasm.br', { method: 'HEAD' });
-            if (probe.ok && (probe.headers.get('content-encoding') || '').toLowerCase() === 'br') {
-                wasmUrl = './gamebient-game_bg.wasm.br';
-            }
-        } catch {}
-
-        // Prefetch and compile the wasm bytes NOW (behind the progress bar) so
-        // the network cost is paid before the user clicks — the engine start is
-        // deferred to the unlock click so that the studio-logo screen plays only
-        // after the user has seen "Click to Start" and interacted.
-        let wasmModule;
-        try {
-            setProgress(30, 'Downloading game...');
-            const wasmResponse = await fetch(wasmUrl || './gamebient-game_bg.wasm');
-            if (!wasmResponse.ok) {
-                throw new Error('HTTP ' + wasmResponse.status);
-            }
-            setProgress(60, 'Compiling...');
-            // Stream-compile so compilation overlaps the download instead of
-            // waiting for the last byte. Requires Content-Type: application/wasm
-            // (set in vercel.json). A dev server that serves another type makes
-            // compileStreaming reject; refetch and buffer in that case (the
-            // second fetch is an HTTP-cache hit).
+        // Fetch and compile one wasm URL. Stream-compiling overlaps compile
+        // with the download; it needs Content-Type: application/wasm (set in
+        // vercel.json). A server that sends another type makes
+        // compileStreaming reject; refetch and buffer then (an HTTP-cache hit).
+        async function fetchCompile(url) {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('HTTP ' + response.status);
             if (typeof WebAssembly.compileStreaming === 'function') {
                 try {
-                    wasmModule = await WebAssembly.compileStreaming(wasmResponse);
+                    return await WebAssembly.compileStreaming(response);
                 } catch (streamErr) {
                     console.debug('[loader] compileStreaming rejected, buffering:', streamErr?.message);
                 }
             }
-            if (!wasmModule) {
-                const buffered = await fetch(wasmUrl || './gamebient-game_bg.wasm');
-                wasmModule = await WebAssembly.compile(await buffered.arrayBuffer());
+            const buffered = await fetch(url);
+            if (!buffered.ok) throw new Error('HTTP ' + buffered.status);
+            return WebAssembly.compile(await buffered.arrayBuffer());
+        }
+
+        async function loadWasm() {
+            let last;
+            for (const url of [WASM_BR, WASM_PLAIN].filter(Boolean)) {
+                try {
+                    return await fetchCompile(url);
+                } catch (e) {
+                    last = e;
+                    console.debug('[loader] ' + url + ' failed:', e?.message);
+                }
             }
+            throw last;
+        }
+
+        // Download and compile the wasm NOW (behind the progress bar), in
+        // parallel with the JS module, so the network cost is paid before the
+        // user clicks. The engine start is deferred to the unlock click so
+        // that the studio-logo screen plays only after the user has seen
+        // "Click to Start" and interacted.
+        let init, wasmModule;
+        try {
+            setProgress(30, 'Downloading game...');
+            [{ default: init }, wasmModule] = await Promise.all([
+                import('./gamebient-game.js'),
+                loadWasm(),
+            ]);
             setProgress(100, 'Ready');
         } catch (e) {
             showError('Failed to download game: ' + (e?.message || e));
@@ -273,6 +358,8 @@
         // the studio-logo screen timer begins when the user is actually watching.
         loadingOverlay.classList.add('hidden');
         audioUnlock.style.display = 'flex';
+        // performance.now() counts from navigation start.
+        window.__gxPost?.({ type: 'gx:game_ready', v: 1, ms: Math.round(performance.now()) });
 
         let started = false;
         const unlock = async () => {
@@ -301,7 +388,7 @@
                 if (e?.message?.includes('Using exceptions for control flow')) {
                     console.debug('[wasm-bindgen] Ignoring control-flow exception');
                 } else {
-                    showError('Failed to start: ' + e.message);
+                    showError('Failed to start: ' + e.message, 'start');
                     throw e;
                 }
             }

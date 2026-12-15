@@ -2,6 +2,7 @@ use bevy::prelude::*;
 
 use crate::game::audio::SfxEvent;
 use crate::game::demo;
+use crate::game::input::GameInput;
 use crate::game::scoring::GameData;
 use crate::game::states::GameState;
 use crate::look::{ActiveLook, LookColour, LookText};
@@ -37,7 +38,12 @@ pub const CONTROLS: &str = "Arrows / WASD: Move  |  Z: A  X: B  |  Esc: Pause";
 /// Game-over headline. TEMPLATE NOTE: a themed artefact's title ("SHIFT
 /// REPORT", "LAST SLICE").
 pub const GAME_OVER_HEADLINE: &str = "GAME OVER";
-pub const CONTINUE_PROMPT: &str = "PRESS ENTER TO CONTINUE";
+/// The end cards' prompt: Confirm starts a fresh run at once. Written for
+/// the keyboard like `START_PROMPT` (tag it `ButtonPrompt`).
+pub const CONTINUE_PROMPT: &str = "PRESS ENTER TO PLAY AGAIN";
+/// Under the end cards' prompt: B goes back to the title. Written for the
+/// keyboard and tagged `KeyCopy` (`X` reads `B` on a pad).
+pub const TITLE_HINT: &str = "X: TITLE";
 
 /// The shared prompt pulse: about 0.5 Hz, never fully gone.
 pub const PROMPT_PULSE: Pulse = Pulse {
@@ -191,7 +197,7 @@ pub fn spawn_menu(mut commands: Commands, data: Res<GameData>, look: Option<Res<
 /// scorecard, a headstone) by restyling the card in `theme.rs` and the copy
 /// above; keep the score the hero.
 pub fn spawn_game_over(mut commands: Commands, data: Res<GameData>) {
-    let new_best = data.score > 0 && data.score >= data.high_score;
+    let new_best = data.is_new_best();
     let score = data.score.to_string();
     let best = best_label(data.high_score);
     commands
@@ -265,23 +271,40 @@ pub fn spawn_game_over(mut commands: Commands, data: Res<GameData>) {
                             ));
                     }
                 });
-            root.spawn(card_with(
-                &RAIL,
-                Node {
-                    padding: UiRect::axes(Val::Px(S4), Val::Px(S2)),
-                    margin: UiRect::top(Val::Px(S1)),
-                    ..default()
-                },
-            ))
-            .card_look(&RAIL, &RAIL_ROLES)
-            .with_child((
-                Text::new(CONTINUE_PROMPT),
-                BODY.fitted(CONTINUE_PROMPT, 24.0),
-                TextColor(PAPER),
-                PROMPT_PULSE,
-                ButtonPrompt,
-            ));
+            spawn_end_prompt(root, CONTINUE_PROMPT);
         });
+}
+
+/// The prompt plate under an end card (game over, demo over): the pulsing
+/// retry prompt and, under it, the back-to-title hint.
+pub fn spawn_end_prompt(root: &mut ChildSpawnerCommands, prompt: &str) {
+    root.spawn(card_with(
+        &RAIL,
+        Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            padding: UiRect::axes(Val::Px(S4), Val::Px(S2)),
+            margin: UiRect::top(Val::Px(S1)),
+            row_gap: Val::Px(S1),
+            ..default()
+        },
+    ))
+    .card_look(&RAIL, &RAIL_ROLES)
+    .with_children(|rail| {
+        rail.spawn((
+            Text::new(prompt),
+            BODY.fitted(prompt, 24.0),
+            TextColor(PAPER),
+            PROMPT_PULSE,
+            ButtonPrompt,
+        ));
+        rail.spawn((
+            Text::new(TITLE_HINT),
+            BODY.fitted(&widest_key_copy(TITLE_HINT), 16.0),
+            TextColor(MUTED),
+            KeyCopy::default(),
+        ));
+    });
 }
 
 pub fn despawn_menu(mut commands: Commands, query: Query<Entity, With<MenuRoot>>) {
@@ -290,26 +313,74 @@ pub fn despawn_menu(mut commands: Commands, query: Query<Entity, With<MenuRoot>>
     }
 }
 
-/// Confirm routes `Menu -> HowToPlay/Playing` (the how-to-play gate) and
-/// `GameOver -> Menu`, always through the fade.
+/// Where an end card's buttons lead. Confirm (A, Start, or a tap) starts a
+/// fresh run; B goes back to the title. Confirm wins if both arrive at once.
+pub fn end_card_target(retry: bool, back: bool) -> Option<GameState> {
+    if retry {
+        Some(GameState::Playing)
+    } else if back {
+        Some(GameState::Menu)
+    } else {
+        None
+    }
+}
+
+/// Confirm routes `Menu -> HowToPlay/Playing` (the how-to-play gate). On an
+/// end card (`GameOver`, `DemoEnd`) Confirm starts a fresh run in one press
+/// (`GameOver -> Playing`: `OnEnter(Playing)` runs the same `BeginRun` reset
+/// as from the title) and B returns to the title. Always through the fade.
 ///
 /// Confirm is `first_play::MenuInput`: Enter / Space / Z, any face button,
 /// pad Start or A, or a tap or click on the game (web). On the title a press
 /// during the fade-in counts at once (`Pace::Eager`); on an end card it is
 /// held until the card has arrived (`Pace::Settled`), so the score is seen.
+/// A B pressed while the card is still arriving is dropped, not held.
 pub fn menu_input(
     mut menu: ResMut<MenuInput>,
+    input: Res<GameInput>,
     state: Res<State<GameState>>,
     seen: Res<SeenHowToPlay>,
     mut fade: ResMut<ScreenFade>,
     mut sfx: MessageWriter<SfxEvent>,
 ) {
-    let (pace, target) = match state.get() {
-        GameState::Menu => (Pace::Eager, start_target(seen.0)),
-        GameState::GameOver | GameState::DemoEnd => (Pace::Settled, GameState::Menu),
+    let accepted = match state.get() {
+        GameState::Menu => menu.confirm_into(&mut fade, Pace::Eager, start_target(seen.0)),
+        GameState::GameOver | GameState::DemoEnd => {
+            // B is a canon Confirm button, so the retry press is a tap, A or
+            // Start; B has its own meaning on these cards.
+            let retry = menu.tap || input.primary_just_pressed || input.start_just_pressed;
+            let settled = !fade.is_fading_in() && !fade.is_fading_out();
+            let back = input.secondary_just_pressed && settled;
+            if !retry && let Some(target) = end_card_target(false, back) {
+                fade.request(target)
+            } else {
+                menu.press_into(retry, &mut fade, Pace::Settled, GameState::Playing)
+            }
+        }
         _ => return,
     };
-    if menu.confirm_into(&mut fade, pace, target) {
+    if accepted {
         sfx.write(SfxEvent::Confirm);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn confirm_retries_and_b_goes_to_the_title() {
+        assert_eq!(end_card_target(true, false), Some(GameState::Playing));
+        assert_eq!(end_card_target(false, true), Some(GameState::Menu));
+        assert_eq!(end_card_target(true, true), Some(GameState::Playing));
+        assert_eq!(end_card_target(false, false), None);
+    }
+
+    #[test]
+    fn the_end_card_prompts_are_ascii_and_name_the_retry() {
+        for s in [CONTINUE_PROMPT, TITLE_HINT] {
+            assert!(s.is_ascii(), "{s}");
+        }
+        assert!(CONTINUE_PROMPT.starts_with("PRESS ENTER"));
     }
 }
