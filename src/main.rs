@@ -25,7 +25,7 @@ fn main() {
         .insert_resource(ClearColor(Color::srgb(0.008, 0.012, 0.03)))
         .add_plugins((
             display::DisplayPlugin,
-            // Look Packs (src/look/): render-side only; never in GamePlugin.
+            // Look Packs (gamebient-kit gx-look): render-side only; never in GamePlugin.
             look::LookPlugin {
                 contract: &ui::theme::LOOK,
             },

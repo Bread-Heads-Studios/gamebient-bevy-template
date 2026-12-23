@@ -2517,12 +2517,14 @@ name = "gamebient-game"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "blake3",
  "cosmic-text",
  "gamebient-input",
  "getrandom",
  "gx-audio",
- "js-sys",
+ "gx-display",
+ "gx-look",
+ "gx-look-build",
+ "gx-ui",
  "jsonschema",
  "rand",
  "rand_xoshiro",
@@ -2530,7 +2532,6 @@ dependencies = [
  "serde_json",
  "ttf-parser",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -2759,10 +2760,54 @@ dependencies = [
 
 [[package]]
 name = "gx-audio"
-version = "0.1.0"
-source = "git+https://github.com/Bread-Heads-Studios/gamebient-kit?tag=v0.1.0#5bdb2e924cc7c6bd6e9b0e302da81da40799b216"
+version = "0.2.0"
+source = "git+https://github.com/Bread-Heads-Studios/gamebient-kit?tag=v0.2.0#c39ddf9ae1b35e67944fee58d551d1c663eacda8"
 dependencies = [
  "bevy",
+]
+
+[[package]]
+name = "gx-display"
+version = "0.2.0"
+source = "git+https://github.com/Bread-Heads-Studios/gamebient-kit?tag=v0.2.0#c39ddf9ae1b35e67944fee58d551d1c663eacda8"
+dependencies = [
+ "bevy",
+ "gamebient-input",
+]
+
+[[package]]
+name = "gx-look"
+version = "0.2.0"
+source = "git+https://github.com/Bread-Heads-Studios/gamebient-kit?tag=v0.2.0#c39ddf9ae1b35e67944fee58d551d1c663eacda8"
+dependencies = [
+ "bevy",
+ "blake3",
+ "gamebient-input",
+ "gx-look-build",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "gx-look-build"
+version = "0.2.0"
+source = "git+https://github.com/Bread-Heads-Studios/gamebient-kit?tag=v0.2.0#c39ddf9ae1b35e67944fee58d551d1c663eacda8"
+dependencies = [
+ "blake3",
+]
+
+[[package]]
+name = "gx-ui"
+version = "0.2.0"
+source = "git+https://github.com/Bread-Heads-Studios/gamebient-kit?tag=v0.2.0#c39ddf9ae1b35e67944fee58d551d1c663eacda8"
+dependencies = [
+ "bevy",
+ "gamebient-input",
+ "gx-look",
+ "web-sys",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
 //! game's contract, tagged entities (`LookColour`, `LookText`, `LookBorder`,
 //! `LookGradient`, `LookFit`) pick up a pack, no pack changes a replay, and
 //! a pack folder reloads live. `LookGlow` needs `bevy_pbr`, so its tests are
-//! unit tests in `src/look/glow.rs`, not here.
+//! unit tests in gamebient-kit (`gx-look`), not here.
 //!
 //! **Copy this file into a game unchanged** (only the crate name in the
 //! `use` lines differs). Every test is generic over the game's own contract

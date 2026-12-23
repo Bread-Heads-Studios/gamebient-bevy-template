@@ -14,8 +14,8 @@
 #   (e) rollout-aspect.sh on a scratch clone of games/pack-the-ripper (skipped
 #       when that checkout is not beside this template);
 #   (f) frame-accept.sh --check-copies passes on (d) and (e) and fails after a
-#       comment is appended to a copied src/frame/layout.rs, src/game/time/seek.rs
-#       or src/game/states.rs;
+#       comment is appended to a copied src/ui/fit.rs, src/game/time/seek.rs or
+#       src/game/states.rs, or when a src/frame/ copy comes back;
 #   (g) rollout-record.sh inserts `record` after a capture-aware autopilot line;
 #   (h) frame-accept.sh --shots passes synthetic captures, fails a bad gap, and
 #       says so when --frame off leaves no bars;
@@ -126,7 +126,9 @@ if [ -d "$PACK_SRC/.git" ]; then
   has '^autopilot = \["capture"\]' Cargo.toml
   has '^harness = \["capture"\]' Cargo.toml
   has '^record = \["autopilot"\]' Cargo.toml
-  has 'gamebient-input.*tag = "v0.4.0"' Cargo.toml
+  has 'gamebient-input.*tag = "v0.5.0"' Cargo.toml
+  has '^gx-display = .*gamebient-kit' Cargo.toml
+  has '^gx-ui = .*gamebient-kit' Cargo.toml
   has 'pub const GAME_WIDTH: u32 = 960;' src/display.rs
   has 'pub const GAME_HEIGHT: u32 = 720;' src/display.rs
   has 'HIGHER_SCORE_IS_BETTER: bool = true;' src/game/scoring.rs
@@ -142,8 +144,8 @@ if [ -d "$PACK_SRC/.git" ]; then
   [ -f "$T/e/tools/test_cut_clips.py" ] || { echo "FAIL e: the game's test_cut_clips.py was removed"; exit 1; }
   grep -q '^HAND EDIT: src/main.rs:' "$T/e.out" || { echo "FAIL e: no src/main.rs HAND EDIT"; cat "$T/e.out"; exit 1; }
   # shellcheck disable=SC2016
-  grep -q '^HAND EDIT: src/frame/driver.rs: GameData has no `pub score:`' "$T/e.out" \
-    || { echo "FAIL e: no driver.rs helper HAND EDIT (score field is \`value\`)"; cat "$T/e.out"; exit 1; }
+  grep -q '^HAND EDIT: src/frame.rs: match phase() and score()' "$T/e.out" \
+    || { echo "FAIL e: no src/frame.rs HAND EDIT"; cat "$T/e.out"; exit 1; }
   grep -q '^HAND EDIT: confirm HIGHER_SCORE_IS_BETTER = true' "$T/e.out" || { echo "FAIL e: no HIGHER_SCORE_IS_BETTER confirm line"; exit 1; }
 else
   echo "test_rollouts: SKIP e (no $PACK_SRC)"
@@ -154,21 +156,22 @@ fi
 if [ -d "$T/e" ]; then
   "$HERE/tools/frame-accept.sh" --check-copies "$T/e" > "$T/f2.out" 2>&1 || { echo "FAIL f: --check-copies failed on the converted Pack The Ripper"; cat "$T/f2.out"; exit 1; }
 fi
-echo "// drift" >> "$T/d/src/frame/layout.rs"
+echo "// drift" >> "$T/d/src/ui/fit.rs"
 if "$HERE/tools/frame-accept.sh" --check-copies "$T/d" > "$T/f3.out" 2>&1; then
-  echo "FAIL f: --check-copies passed a modified src/frame/layout.rs"; exit 1
+  echo "FAIL f: --check-copies passed a modified src/ui/fit.rs"; exit 1
 fi
-if ! grep -q 'src/frame/layout.rs' "$T/f3.out" || ! grep -q '^+// drift' "$T/f3.out"; then
+if ! grep -q 'src/ui/fit.rs' "$T/f3.out" || ! grep -q '^+// drift' "$T/f3.out"; then
   echo "FAIL f: the failure does not name the file and hunk"; cat "$T/f3.out"; exit 1
 fi
-git -C "$T/d" checkout -q src/frame/layout.rs
-# A hand edit in driver.rs's test module is allowed; one above it is not.
-echo "// hand edit" >> "$T/d/src/frame/driver.rs"
-"$HERE/tools/frame-accept.sh" --check-copies "$T/d" > /dev/null 2>&1 || { echo "FAIL f: an edit inside driver.rs's test module was refused"; exit 1; }
-git -C "$T/d" checkout -q src/frame/driver.rs
-perl -0pi -e 's/^#\[cfg\(test\)\]/\/\/ drift\n#[cfg(test)]/m' "$T/d/src/frame/driver.rs"
-if "$HERE/tools/frame-accept.sh" --check-copies "$T/d" > /dev/null 2>&1; then echo "FAIL f: an edit above driver.rs's test module was allowed"; exit 1; fi
-git -C "$T/d" checkout -q src/frame/driver.rs
+git -C "$T/d" checkout -q src/ui/fit.rs
+# src/frame.rs is the game's own; a src/frame/ copy of the kit's code is not.
+echo "// hand edit" >> "$T/d/src/frame.rs"
+"$HERE/tools/frame-accept.sh" --check-copies "$T/d" > /dev/null 2>&1 || { echo "FAIL f: an edit in src/frame.rs was refused"; exit 1; }
+git -C "$T/d" checkout -q src/frame.rs
+mkdir "$T/d/src/frame"
+if "$HERE/tools/frame-accept.sh" --check-copies "$T/d" > /dev/null 2>&1; then echo "FAIL f: a src/frame/ copy was allowed"; exit 1; fi
+if "$HERE/tools/rollout-aspect.sh" "$T/d" 1:1 > /dev/null 2>&1; then echo "FAIL f: rollout-aspect ran on a game with its own src/frame/"; exit 1; fi
+rmdir "$T/d/src/frame"
 # Time travel: src/game/time/ and the shared pieces it rests on are copies.
 for f in src/game/time/seek.rs src/game/states.rs; do
   echo "// drift" >> "$T/d/$f"

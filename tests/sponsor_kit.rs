@@ -40,6 +40,7 @@ fn the_end_card_sample_validates_against_an_end_card_only_contract() {
     use gamebient_game::look::Contract;
 
     static END_CARD_ONLY: Contract = Contract {
+        packs: &gamebient_game::look::Packs::NONE,
         palette: &[
             ("endcard", Color::srgba(0.0, 0.0, 0.0, 0.0)),
             ("endcardhead", Color::WHITE),

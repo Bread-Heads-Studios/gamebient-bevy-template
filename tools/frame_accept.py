@@ -6,8 +6,9 @@
 
 --check-copies diffs the files a game must carry verbatim against this
 template and passes only the differences the fleet allows: the two size
-constants in src/display.rs, the crate name in tests/display_shape.rs, and
-the test module of src/frame/driver.rs. Anything else prints as file + hunk
+constants in src/display.rs and the crate name in tests/display_shape.rs.
+The frame itself comes from gamebient-kit; src/frame.rs is the game's own, so
+it only has to exist, with no src/frame/ copy beside it. Anything else prints as file + hunk
 and exits 1.
 
 --shots reads 02-title.png, 05-mid-play.png and 08-pause.png from <dir>
@@ -44,13 +45,13 @@ PAUSE_TOLERANCE = 0.10
 
 
 def gap_for(window):
-    """src/frame/layout.rs gap_for: 8 px at a 1080 short side, rounded."""
+    """gx-display frame/layout.rs gap_for: 8 px at a 1080 short side, rounded."""
     short = min(window)
     return (8 * short + 540) // 1080
 
 
 def letterbox(window, game, reserve_top, gap):
-    """src/display.rs letterbox: integer floor, whole window if nothing is left."""
+    """gx-display letterbox: integer floor, whole window if nothing is left."""
     ww, wh = window
     gw, gh = game
     sides = gap * 2
@@ -368,38 +369,10 @@ def check_copies(game_arg):
         if sum(1 for l in read_text(g) if const.match(l.rstrip("\n"))) != 2:
             problems.append("src/display.rs: GAME_WIDTH and GAME_HEIGHT are not both plain `pub const X: u32 = N;` lines\n")
 
-    # src/frame/: everything, except driver.rs from its test module on.
-    troot, groot = TEMPLATE / "src/frame", game / "src/frame"
-    if not groot.is_dir():
-        problems.append("src/frame/: missing\n")
-    else:
-        want, got = set(tree_files(troot)), set(tree_files(groot))
-        for f in sorted(want - got):
-            problems.append(f"src/frame/{f}: missing\n")
-        for f in sorted(got - want):
-            problems.append(f"src/frame/{f}: not in the template\n")
-        for f in sorted(want & got):
-            label = f"src/frame/{f}"
-            if str(f) == "driver.rs":
-
-                def head(path):
-                    lines = read_text(path)
-                    at = next((i for i, l in enumerate(lines) if l.startswith("#[cfg(test)]")), len(lines))
-                    return lines[:at]
-
-                a, b = head(troot / f), head(groot / f)
-                # Hunted's scored ending is `Victory`, so its `phase_for` carries
-                # one extra arm. That single line is the fleet's only sanctioned
-                # edit above the test module (plan 8, Part D, Hunted).
-                if lib_name(game) == "hunted":
-                    b = [l for l in b if "GameState::Victory => FramePhase::GameOver" not in l]
-                if a != b:
-                    problems.append(f"{label}: differs above `#[cfg(test)]`\n{hunk(label, a, b)}")
-            elif (troot / f).read_bytes() != (groot / f).read_bytes():
-                try:
-                    problems.append(f"{label}: differs\n{hunk(label, read_text(troot / f), read_text(groot / f))}")
-                except UnicodeDecodeError:
-                    problems.append(f"{label}: differs (binary)\n")
+    if not (game / "src/frame.rs").is_file():
+        problems.append("src/frame.rs: missing\n")
+    if (game / "src/frame").is_dir():
+        problems.append("src/frame/: the frame comes from gamebient-kit; delete this copy\n")
 
     exact("src/ui/fit.rs", "src/fit.rs" if flat else "src/ui/fit.rs")
     # The house chip, the tracker and the shared studio sting: a game

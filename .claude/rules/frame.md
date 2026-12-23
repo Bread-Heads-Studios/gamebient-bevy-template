@@ -1,6 +1,6 @@
 ---
 paths:
-  - "src/frame/**"
+  - "src/frame.rs"
   - "src/display.rs"
 ---
 
@@ -10,6 +10,8 @@ Loaded when you edit the display module or the frame. Full rules: "Screen
 shape" and "Cabinet frame" in `docs/conventions.md`.
 
 - `src/display.rs` is the only place the game's size is written.
+- The code is gamebient-kit's `gx-display`; `src/frame.rs` and `src/display.rs`
+  hold only the game's side. Fix the frame in the kit, then bump the tag.
 - `Camera::world_to_viewport` includes the letterbox offset: use
   `display::label_origin(..)`, never a hand copy of the maths.
 - The frame shares numbers and test vectors with the website

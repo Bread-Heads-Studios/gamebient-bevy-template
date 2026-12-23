@@ -35,7 +35,8 @@ on:
       look_2d_check:
         description: >-
           Run tools/test_look_2d.sh (src/look/ must compile without bevy_pbr).
-          Set false for a 3D game that uses bevy_pbr (Voidrunner).
+          Set false for a game on gamebient-kit v0.2.0 or later (the kit's CI
+          runs that check) and for one that uses bevy_pbr there (Voidrunner).
         type: boolean
         default: true
       asset_check_fail:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Converts a game checkout to one of the three sanctioned screen shapes
 # (4:3 = 960x720, 1:1 = 720x720, 3:4 = 720x960) and puts the cabinet frame
-# in place: the verbatim copies from this template, the pinned size, the
+# in place: this template's gamebient-kit shims, the pinned size, the
 # display contract test, the recorder/store/frame-art tooling, the Cargo
 # features, HIGHER_SCORE_IS_BETTER and the Highlight relay. What a script
 # cannot do safely it prints as `HAND EDIT: <path>: <what>` and leaves alone.
@@ -75,25 +75,21 @@ LIB="$(perl -ne '
   END { $n = $lib || $pkg; $n =~ s/-/_/g; print $n }' "$GAME/Cargo.toml")"
 [ -n "$LIB" ] || { echo "rollout-aspect: no crate name in $GAME/Cargo.toml" >&2; exit 1; }
 
-# 2. Verbatim copies, then the pinned size and the crate name.
+# A game that still carries its own copy of the frame moves to the kit first.
+if [ -d "$GAME/src/frame" ]; then
+  echo "rollout-aspect: $GAME carries its own src/frame/; move it onto gamebient-kit first (tools/migrate_game.py there)" >&2
+  exit 1
+fi
+
+# 2. The kit shims, then the pinned size and the crate name.
 cp "$TEMPLATE/src/display.rs" "$GAME/src/display.rs"
 perl -pi -e "s/^pub const GAME_WIDTH: u32 = \\d+;/pub const GAME_WIDTH: u32 = $GW;/; s/^pub const GAME_HEIGHT: u32 = \\d+;/pub const GAME_HEIGHT: u32 = $GH;/" "$GAME/src/display.rs"
 
-# src/frame/: every file and art/. A game's driver.rs keeps its own test
-# module (the phase_for list and the two score helpers are game-specific),
-# so a re-run does not undo the hand edits there.
-DRIVER_TAIL=""
-if [ -f "$GAME/src/frame/driver.rs" ]; then
-  DRIVER_TAIL="$(mktemp)"
-  perl -ne 'print if $on ||= /^#\[cfg\(test\)\]/' "$GAME/src/frame/driver.rs" > "$DRIVER_TAIL"
-  [ -s "$DRIVER_TAIL" ] || { rm -f "$DRIVER_TAIL"; DRIVER_TAIL=""; }
-fi
-rm -rf "$GAME/src/frame"
-cp -R "$TEMPLATE/src/frame" "$GAME/src/frame"
-if [ -n "$DRIVER_TAIL" ]; then
-  perl -ne 'last if /^#\[cfg\(test\)\]/; print' "$TEMPLATE/src/frame/driver.rs" > "$GAME/src/frame/driver.rs"
-  cat "$DRIVER_TAIL" >> "$GAME/src/frame/driver.rs"
-  rm -f "$DRIVER_TAIL"
+# src/frame.rs says what the frame reads from this game, so it is the game's
+# own once it exists.
+if [ ! -f "$GAME/src/frame.rs" ]; then
+  cp "$TEMPLATE/src/frame.rs" "$GAME/src/frame.rs"
+  echo "HAND EDIT: src/frame.rs: match phase() and score() to this game's GameState and GameData"
 fi
 
 mkdir -p "$GAME/tests" "$GAME/$(dirname "$FIT_DEST")"
@@ -108,7 +104,7 @@ V_DESK="$V_DESK" V_DESK_P="$V_DESK_P" \
 perl -pe 's/@(\w+)@/exists $ENV{$1} ? $ENV{$1} : $&/ge' > "$GAME/tests/display_contract.rs" <<'EOF'
 //! This game's pinned size, and the rectangles the pilot acceptance checks
 //! read off the screen. Pure: no `App`, no window. The generic behaviour of
-//! `letterbox` is tested in `src/display.rs`; these are this game's numbers.
+//! `letterbox` is tested in gamebient-kit; these are this game's numbers.
 
 use @LIB@::display::{GAME_HEIGHT, GAME_WIDTH, REFERENCE_SHORT_SIDE, letterbox, ui_scale_for};
 use @LIB@::ui::fit::ui_width;
@@ -175,12 +171,15 @@ for skill in designing-cartridge-covers generating-cartridge-metadata; do
   cp -R "$TEMPLATE/.claude/skills/$skill" "$GAME/.claude/skills/$skill"
 done
 
-# 5. Cargo.toml: capture, features implying it, gamebient-input v0.4.0.
+# 5. Cargo.toml: capture, features implying it, gamebient-input and
+# gamebient-kit at the tags this template pins.
+tag_of() { sed -n "s/^$1 = .*tag = \"\([^\"]*\)\".*/\1/p" "$TEMPLATE/Cargo.toml"; }
+INPUT_TAG="$(tag_of gamebient-input)"
 CARGO="$GAME/Cargo.toml"
 BEFORE_CARGO="$(cat "$CARGO")"
 BEFORE_TAG="$(grep -E '^gamebient-input' "$CARGO" || true)"
 if ! grep -q '^capture = ' "$CARGO"; then
-  perl -0pi -e 's/^((?:# [^\n]*\n)*)(autopilot|harness|showcase) = /# Marks a build that captures the window (footage, cover shots): the Linux\n# window stays the game'"'"'s own size and the cabinet frame is off unless asked\n# for. src\/display.rs and src\/frame\/mod.rs read only this feature, so a game\n# with another capture feature (`harness`, `showcase`) lists "capture" in it\n# instead of editing those files. Dev-only; never enabled in shipping builds.\ncapture = []\n$1$2 = /m' "$CARGO"
+  perl -0pi -e 's/^((?:# [^\n]*\n)*)(autopilot|harness|showcase) = /# Marks a build that captures the window (footage, cover shots): the Linux\n# window stays the game'"'"'s own size and the cabinet frame is off unless asked\n# for. src\/display.rs and src\/frame.rs read only this feature, so a game\n# with another capture feature (`harness`, `showcase`) lists "capture" in it\n# instead of editing those files. Dev-only; never enabled in shipping builds.\ncapture = []\n$1$2 = /m' "$CARGO"
 fi
 grep -q '^capture = ' "$CARGO" || echo "HAND EDIT: Cargo.toml: add 'capture = []' under [features]"
 for f in autopilot harness showcase; do
@@ -189,10 +188,16 @@ for f in autopilot harness showcase; do
     echo "HAND EDIT: Cargo.toml: $f must imply capture (\"capture\" in its list)"
   fi
 done
-perl -pi -e 's/(gamebient-input\b[^\n]*tag = ")v0\.[0-3]\.\d+(")/${1}v0.4.0$2/' "$CARGO"
-grep -q 'gamebient-input.*tag = "v0.4.0"' "$CARGO" || echo 'HAND EDIT: Cargo.toml: gamebient-input must be pinned by tag = "v0.4.0"'
+INPUT_TAG="$INPUT_TAG" perl -pi -e 's/^(gamebient-input\b[^\n]*tag = ")[^"]+(")/$1$ENV{INPUT_TAG}$2/' "$CARGO"
+grep -q "^gamebient-input.*tag = \"$INPUT_TAG\"" "$CARGO" || echo "HAND EDIT: Cargo.toml: gamebient-input must be pinned by tag = \"$INPUT_TAG\""
+for dep in gx-display gx-ui; do
+  if ! grep -q "^$dep = " "$CARGO"; then
+    DEP="$(grep "^$dep = " "$TEMPLATE/Cargo.toml")" perl -pi -e 's/^(gamebient-input = [^\n]*\n)/$1$ENV{DEP}\n/' "$CARGO"
+    grep -q "^$dep = " "$CARGO" || echo "HAND EDIT: Cargo.toml: add $(grep "^$dep = " "$TEMPLATE/Cargo.toml")"
+  fi
+done
 if [ "$BEFORE_CARGO" != "$(cat "$CARGO")" ]; then
-  echo "rollout-aspect: Cargo.toml: capture = [], autopilot/harness imply capture, gamebient-input v0.4.0"
+  echo "rollout-aspect: Cargo.toml: capture = [], autopilot/harness imply capture, gamebient-input $INPUT_TAG, gx-display, gx-ui"
   if [ "$BEFORE_TAG" != "$(grep -E '^gamebient-input' "$CARGO" || true)" ]; then
     (cd "$GAME" && cargo update -p gamebient-input) \
       || echo "HAND EDIT: Cargo.lock: 'cargo update -p gamebient-input' failed in $GAME; run it"
@@ -206,13 +211,11 @@ if [ -f "$GAME/$SCORING" ]; then
   if ! grep -q 'HIGHER_SCORE_IS_BETTER' "$GAME/$SCORING"; then
     HIGHER="$HIGHER" perl -0pi -e '
       my $v = $ENV{HIGHER};
-      my $doc = "/// Score order of this game, read by the cabinet frame (`src/frame/`). A game\n"
+      my $doc = "/// Score order of this game, read by the cabinet frame (`src/frame.rs`). A game\n"
         . "/// whose score is better when lower (a time, a stroke count) sets this to\n"
         . "/// `false`, and must also set `score_order` in `assets/info.json` to match.\n"
         . "/// The frame then shows no score to beat, never announces a new high score\n"
-        . "/// and never writes the best-score file. Lives here, not in `src/frame/`,\n"
-        . "/// because frame files are copied into games unchanged and this file is the\n"
-        . "/// game\x27s own.\n"
+        . "/// and never writes the best-score file.\n"
         . "pub const HIGHER_SCORE_IS_BETTER: bool = $v;\n\n";
       if (s/^((?:(?:\/\/\/|#\[)[^\n]*\n)*)(pub trait LeaderboardScore)/$doc$1$2/m) {}
       elsif (s/^(#\[cfg\(test\)\])/$doc$1/m) {}
@@ -235,7 +238,7 @@ fi
 
 # 7. The Highlight relay in host.rs.
 if [ -f "$GAME/$HOST" ]; then
-  if ! grep -rqE 'add_message::<([A-Za-z_:]*::)?Highlight>' "$GAME/src" --exclude-dir=frame; then
+  if ! grep -rqE 'add_message::<([A-Za-z_:]*::)?Highlight>' "$GAME/src" --exclude=frame.rs; then
     perl -0pi -e '
       s/^(use gamebient_input::\{[^\n]*\};\n)/$1\nuse crate::frame::Highlight;/m;
       s/^([ \t]*)(app\.init_resource::<Muted>\(\))\n/$1$2\n$1    \/\/ Registered here, in the half every build shares, so a sim\n$1    \/\/ system can write a highlight under the headless verifier.\n$1    .add_message::<Highlight>()\n/m;
@@ -318,9 +321,9 @@ if [ "$FLAT" = true ]; then
 fi
 
 # Every line the frame's camera_query_flagged test would flag. A grep port
-# of the rule in src/frame/mod.rs; keep the two in step.
+# of the rule in gamebient-kit (gx-display, lint.rs); keep the two in step.
 # shellcheck disable=SC2016
-find "$GAME/src" -name '*.rs' -not -path "$GAME/src/frame/*" -not -path "$GAME/src/display.rs" -print0 \
+find "$GAME/src" -name '*.rs' -not -path "$GAME/src/frame.rs" -not -path "$GAME/src/display.rs" -print0 \
   | sort -z \
   | xargs -0 perl -e '
     for my $file (@ARGV) {
@@ -370,28 +373,9 @@ find "$GAME/src" -name '*.rs' -not -path "$GAME/src/frame/*" -not -path "$GAME/s
     }' \
   | sed "s#$GAME/##" || true
 
-# frame/driver.rs reads the score through two test helpers.
-if [ -f "$GAME/$SCORING" ]; then
-  if ! perl -0ne 'exit(/pub struct GameData \{[^}]*\bpub score:\s*(?:u|i)(?:8|16|32|64|size)\b/s ? 0 : 1)' "$GAME/$SCORING"; then
-    echo "HAND EDIT: src/frame/driver.rs: GameData has no \`pub score:\`; adapt data_with_score and add_score (tests only)"
-  fi
-  # The phase_for test names every state of the template.
-  STATES="$GAME/$(dirname "$SCORING")/states.rs"
-  if [ -f "$STATES" ]; then
-    variants="$(perl -0ne 'if (/enum GameState \{(.*?)\n\}/s) { for (split /\n/, $1) { print "$1\n" if /^\s*([A-Z]\w*)\s*(?:,|\{|\(|=)/ } }' "$STATES")"
-    for s in StudioLogo Menu HowToPlay Playing GameOver; do
-      if ! printf '%s\n' "$variants" | grep -qx "$s"; then
-        echo "HAND EDIT: src/frame/driver.rs: game has no GameState::$s; drop its phase_for assertion in every_state_maps_to_a_phase (tests only)"
-      fi
-    done
-  else
-    echo "HAND EDIT: src/frame/driver.rs: no $(basename "$STATES"); match the phase_for test to the game's GameState"
-  fi
-fi
-
 # Hard-coded 16:9 left over in the game's own code.
 leftovers="$(grep -rnE '1280|16\.0 / 9\.0|REFERENCE_HEIGHT' "$GAME/src" \
-  --include='*.rs' --exclude-dir=frame --exclude=display.rs --exclude=fit.rs 2>/dev/null \
+  --include='*.rs' --exclude=frame.rs --exclude=display.rs --exclude=fit.rs 2>/dev/null \
   | sed "s#$GAME/##" || true)"
 if [ -n "$leftovers" ]; then
   total="$(printf '%s\n' "$leftovers" | wc -l | tr -d ' ')"

@@ -42,7 +42,7 @@ big pack costs only the players who pick it. A fetch that fails (network,
 HTTP status, hash or validation) logs one warning, applies nothing and keeps
 the game's own look. Anything else is a folder you point the game at while
 working on it (native only). Symlinks are skipped there too: the generator
-(`src/look/embed.rs`, run by `build.rs`) warns and leaves them out. A
+(gamebient-kit `gx-look-build`, run by `build.rs`) warns and leaves them out. A
 built-in pack whose folder name or a file name breaks the rules above
 fails the build.
 
@@ -329,7 +329,7 @@ editor's Looks tab dress the running game in the pack it is writing:
   lengths, image slots, audio cues, and `end_card` when the game declares
   the four `endcard*` roles), the built-in packs plus the ones `look.preview`
   wore this session, and the validator's limits (`validate::limits`,
-  `split::WEB_EMBED_MAX_BYTES`). Code: `src/look/editor.rs`.
+  `split::WEB_EMBED_MAX_BYTES`). Code: `editor.rs` in gamebient-kit `gx-look`.
 - Looks stay cosmetic: `tests/looks_template.rs`
   (`a_look_preview_pack_does_not_change_a_replay`) replays the selftest under a
   `look.preview` pack that sets every role and key.
@@ -406,7 +406,7 @@ Game code uses a look in two ways:
 
 `LookColour` and `LookText` cover a text's colour and words, a flat
 `BackgroundColor`, a `Sprite` and a material's base colour. For the rest,
-`src/look/` has one tested helper each; a port uses these and writes no
+`gx-look` has one tested helper each; a port uses these and writes no
 game-local copy. All are tags (spawn code puts them next to the game's
 own values; `LookPlugin` applies them in `LookSet` on the frame they
 spawn and on every `LookChanged`, which `look.clear` and
@@ -527,31 +527,26 @@ them out of a replay's start values, content hash and checksum.
 
 ## Porting into a game
 
-Copy `src/look/` from **template main**, byte for byte, `editor.rs`
-included; never edit it in the game, and never diff against another game's
-copy (Voidrunner's has drifted from main and is not a reference). The
-template's `AGENTS.md` ("Look Packs", **Porting**) lists the Cargo and
-`build.rs` lines. Two of them depend on the game:
+The code is gamebient-kit's `gx-look`; a game holds only its contract
+(`src/ui/theme.rs`), its packs and `src/look.rs`. An older game with its own
+`src/look/` moves over with the kit's `tools/migrate_game.py`. The template's
+`AGENTS.md` ("Look Packs", **Porting**) lists the Cargo and `build.rs` lines.
+Two of them depend on the game:
 
 - **2D without `bevy_pbr`.** The `StandardMaterial` retint needs `bevy_pbr`.
-  A game whose Bevy features leave it out adds one line to `build.rs`'s
-  `main`, before `look_embed::embed_looks();`:
+  A game whose Bevy features leave it out leaves `gx-look`'s `pbr` feature
+  off and adds one line to `build.rs`'s `main`, for its own tests:
 
   ```rust
   println!("cargo::rustc-cfg=gx_look_no_pbr");
   ```
 
-  It is a build-script cfg, not a Cargo feature, because CI builds with
-  `--all-features` and the switch has to stay off for 3D games. `embed.rs`
-  declares the cfg, so a 3D game that never sets it gets no warning.
-  `tools/test_look_2d.sh` (in CI) proves `src/look/` builds this way with
-  no `bevy_pbr` in the graph.
-- **The editor.** `src/look/editor.rs` is behind `feature = "editor"`, and
-  it needs the template's tunables layer (`game::content`). `embed.rs`
-  declares the feature value for the `unexpected_cfgs` lint, so a game
-  without the editor needs nothing. A game must not declare `editor = []`
-  unless it has the tunables layer: CI's `--all-features` would then build
-  `editor.rs` and fail.
+  It is a build-script cfg, not a Cargo feature of the game, because CI builds
+  with `--all-features` and the switch has to stay off for 3D games. The kit's
+  CI proves `gx-look` builds this way with no `bevy_pbr` in the graph.
+- **The editor.** `editor = ["gx-look/editor"]` needs the template's tunables
+  layer (`game::content`). A game must not declare `editor` unless it has that
+  layer: CI's `--all-features` would then build it and fail.
 
 Tests: copy `tests/looks.rs` unchanged (only the crate name in its `use`
 lines changes). It is generic over the game's contract and built-in packs,
@@ -563,9 +558,9 @@ look tests (a game-side retint, say) go in a file of the game's own, so
 `tests/looks.rs` can be recopied when the template changes it. Check the
 end card with `docs/sponsor-kit/end-card-sample/` (see "End card").
 
-Re-copying after the round-4 helpers (keep_alpha, toward_white, `end_card_slot`, `card_look`): `src/look/` and `tests/looks.rs` copy as always and nothing a game already wrote breaks. `ui/card.rs` now names `crate::look` (the `CardRoles` / `card_look` helper), so re-copy it together with `src/look/`; a game that keeps its own `card.rs` writes its own `card_look` or keeps the helper it has. Game-local wrappers, gradient tags and `card_look` equivalents keep working; switch to the template's helpers when convenient and delete the local copy. The copyable `look_contract_tests` bound `end_card_style().text_width` to 200..=480, which a slot narrower than about 472 px (its text column is the slot less 224 + 16 + 32) fails: such a game keeps its own copy of that one test or widens its slot. A re-copied `font_metrics.rs` may lower `widest_em` (a face whose widest glyph is no wider than its average, dive-rise's 0.600, is no longer rejected); paste the printed value.
+The copyable `look_contract_tests` bound `end_card_style().text_width` to 200..=480, which a slot narrower than about 472 px (its text column is the slot less 224 + 16 + 32) fails: such a game keeps its own copy of that one test or widens its slot.
 
-Copy `tests/app_boots.rs` unchanged too (only the crate name changes). It compiles with or without `bevy_pbr`: the `StandardMaterial` store is behind the `gx_look_no_pbr` cfg a 2D game's `build.rs` sets, so a 2D game needs no edit (`tools/test_look_2d.sh` runs the template's copy that way). It
+Copy `tests/app_boots.rs` unchanged too (only the crate name changes). It compiles with or without `bevy_pbr`: the `StandardMaterial` store is behind the `gx_look_no_pbr` cfg a 2D game's `build.rs` sets, so a 2D game needs no edit. It
 builds the game's real plugin set headless (`MinimalPlugins` plus the
 asset, state, input, window and text plugins, the render-side asset
 stores and `UiScale`; then `DisplayPlugin`, `LookPlugin`, the windowed
@@ -580,7 +575,7 @@ demo-end card gets the B0001 check only. A game whose
 screens need one more engine resource headless adds it in `app()` with a
 comment, rather than writing its own boot test.
 
-Recopying `src/ui/fit.rs` means each `Face` in `fonts.rs` needs its
+Each `Face` in `fonts.rs` needs its
 `widest_em`, `advances` table and `kerns`. Copy `src/ui/font_metrics.rs`
 unchanged except its config block at the top (`DEFAULT_TITLE`: the game's own
 string for the look key, and `TITLE_KEY`: that `theme::STRINGS` key; the

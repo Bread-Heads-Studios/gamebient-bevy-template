@@ -93,3 +93,5 @@ jobs:
       # changing the script.
       - name: Rollout script test suite (no sibling game checkout)
         run: bash tools/test_rollout_replay.sh --no-game
+      # gamebient-kit's CI checks gx-look without bevy_pbr.
+      look_2d_check: false

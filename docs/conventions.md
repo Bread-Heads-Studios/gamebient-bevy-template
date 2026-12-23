@@ -198,7 +198,7 @@ The short side is always 720, and `cargo test` fails on any other size.
 - **Capture builds stay windowed.** On Linux the window is fullscreen
   unless the build has the `capture` cargo feature (`autopilot` implies it,
   and `record` implies `autopilot`), so screenshots are the game's own size.
-  `game_window` in `src/display.rs` and the frame in `src/frame/mod.rs` read
+  `game_window` and the frame (gamebient-kit `gx-display`) read
   only `capture`; never edit them for this. A game with any other capture
   feature (Attic Excavator's `harness`, a `showcase`) makes it imply
   `capture` in its `Cargo.toml`:
@@ -269,13 +269,13 @@ Per-game work when building on the template:
 The GX house rules for type and panels (the fleet spec is
 `docs/plans/2026-10-02-title-typography-pass.md` in the workspace). Files:
 
-| File | Copy into games | What it owns |
+| File | Comes from | What it owns |
 |---|---|---|
-| `src/ui/fit.rs` | verbatim | `Face`, `fit_font_size`, `ui_width` |
-| `src/ui/card.rs` | verbatim | `CardStyle`, `card`, `card_with`, `CardIntro`, the 8 px scale |
-| `src/ui/studio_logo.rs` | verbatim | the Bread Heads card |
-| `src/ui/transition.rs` | template; a game may change its `Pulse` half | `ScreenFade` (keep in step with the template), the prompt pulse |
-| `src/ui/first_play.rs` | verbatim | `MenuInput` (Confirm or a tap), `ButtonPrompt`, `KeyCopy` (key names become the pad's buttons), `InstantPlay`, the remembered how-to-play |
+| `src/ui/fit.rs` | gamebient-kit | `Face`, `fit_font_size`, `ui_width` |
+| `src/ui/card.rs` | gamebient-kit | `CardStyle`, `card`, `card_with`, `CardIntro`, the 8 px scale |
+| `src/ui/studio_logo.rs` | gamebient-kit | the Bread Heads card |
+| `src/ui/transition.rs` | gamebient-kit; a game may keep its own `Pulse` | `ScreenFade`, the prompt pulse |
+| `src/ui/first_play.rs` | gamebient-kit | `MenuInput` (Confirm or a tap), `ButtonPrompt`, `KeyCopy` (key names become the pad's buttons), `InstantPlay`, the remembered how-to-play |
 | `src/ui/fonts.rs` + `src/ui/fonts/` | template, then the game's own faces | embedded faces, `UiFonts`, `install_fonts`, the TTF metric test |
 | `src/ui/theme.rs` | the game's own | palette, card styles, pause word |
 | `src/ui/backdrop.rs` | the game's own | the title backdrop motif |
@@ -360,8 +360,8 @@ The GX house rules for type and panels (the fleet spec is
 - **The studio logo is shared.** `studio_logo.rs` is the same in every
   game: Fraunces Black and Fraunces Italic (`fonts::STUDIO`,
   `fonts::STUDIO_ITALIC`, whose ids never change) on a crust-to-black
-  radial gradient, with a 2% scale settle over the hold. Sync it from the
-  template; never theme it.
+  radial gradient, with a 2% scale settle over the hold. It comes from
+  gamebient-kit; never theme it.
 
 ## Controls (the Gamebient canon)
 
@@ -405,7 +405,7 @@ all of it as untrusted.
 ## Cabinet frame
 
 On a cabinet the game is letterboxed, and the rest of the panel is filled by
-the frame (`src/frame/`, `FramePlugin`): dim bezel art behind the game, a
+the frame (gamebient-kit `gx-display`, `FramePlugin`): dim bezel art behind the game, a
 black gap around it, and on portrait displays a marquee band across the top
 (height = width / 3). Landscape cabinets have a physical marquee, so none is
 drawn there. The website draws the same frame around the game on `/cabinet`;
@@ -420,13 +420,13 @@ together (`src/lib/cabinetFrame/` in the website repo).
   shared art embedded in the binary is used. The shared marquee carries the
   ColecoVision GX logo, and the game's name is drawn in a box to the logo's
   right (uppercase, one line, sized to fit; the formula is `title_box` in
-  `src/frame/layout.rs`). A game's own `marquee.png` gets no title drawn over
+  the kit's `frame/layout.rs`). A game's own `marquee.png` gets no title drawn over
   it. `tools/frame-art.sh` renders them from `tools/marquee.svg`
   and `tools/bezel.svg`.
 - **Art geometry.** The frame writes the score line in rows 288 to 360 of
   the marquee, so lettering stays above row 288. The bezel's central
   1080x1080 is one flat colour; texture goes in the four arms.
-- **`src/frame/art/colecovision-gx-logo.png` is a source asset.** It is the
+- **The kit's `frame/art/colecovision-gx-logo.png` is a source asset.** It is the
   logo used to regenerate `fallback-marquee.png` and is not read at build
   or run time; leave it in place.
 - **Brightness is the frame's job, not the artist's.** Draw the art at full
@@ -492,8 +492,8 @@ together (`src/lib/cabinetFrame/` in the website repo).
   even under `src/game/`.
 
   The test `frame::tests::camera_queries_exclude_the_frame_camera` scans
-  `src/` (except `src/frame/` and `src/display.rs`) and fails naming the file
-  and line. The rule is `camera_query_flagged` in `src/frame/mod.rs`. A line
+  `src/` (except `src/frame.rs` and `src/display.rs`) and fails naming the file
+  and line. The rule is `camera_query_flagged` in the kit. A line
   is flagged when it is a `Query<`, `Single<` or `Populated<` (on the line
   or the three before) that has `With<Camera2d>` or `With<Camera>`, or that
   has `&Camera` / `&mut Camera` (followed by `,`, `)` or `>`) with no
@@ -513,28 +513,17 @@ together (`src/lib/cabinetFrame/` in the website repo).
   cameras have not shown this. Give every game `Camera2d` that can share the
   window (menu screens included) `Msaa::Off`, and run one `GX_FRAME=on`
   capture before declaring a port done.
-- **What the frame reads from the game.** Frame files are copied into games
-  unchanged, so these names must exist in every game:
-  `crate::game::scoring::{GameData, LeaderboardScore, HIGHER_SCORE_IS_BETTER}`
-  (`GameData` implements `Default` and `LeaderboardScore`) and
-  `crate::game::states::{GameState, Paused}` (`GameState` has `Playing` and
-  `GameOver`; `Paused` is a tuple struct over `bool`). A game whose run type
-  has another name aliases it in `scoring.rs` instead of editing the frame,
-  for example `pub use super::run::RunStats as GameData;`. The driver's tests
-  build and change the score through two helpers, `data_with_score` and
-  `add_score` in `src/frame/driver.rs`; a game whose type has no public
-  numeric `score` field adapts those two functions only. A game whose scored
-  ending is a state other than `GameOver` maps it to `FramePhase::GameOver` in
-  its copy of `phase_for`, and the frame then finishes the run on entering it
-  (Hunted's `Victory` is the one case).
-- **Flat layouts.** A game with no `src/game/` (its sim files sit in
-  `src/`) declares the copied modules in `src/lib.rs` and puts
-  `pub use crate::{replay, scoring, sim, states};` in `src/game.rs`, so
-  `crate::game::scoring` and `crate::game::states` resolve in the copied
-  frame files unchanged. `src/fit.rs` stands in for `src/ui/fit.rs`, and the
-  display scan reads `sim-sources.txt` (see "Presentation only").
-- **A new `GameState` variant** is treated as attract by the frame unless
-  you add it to `frame::driver::phase_for`.
+- **What the frame reads from the game.** `src/frame.rs` is the game's own and
+  implements `FrameGame`: which state type, score type and `Paused` it uses,
+  whether a higher score is better, and which states count as playing, over or
+  attract. A game whose scored ending is a state other than `GameOver` maps it
+  to `FramePhase::GameOver` there, and the frame then finishes the run on
+  entering it (Hunted's `Victory`). A new `GameState` variant is attract unless
+  `phase` says otherwise.
+- **Flat layouts.** A game with no `src/game/` (its sim files sit in `src/`)
+  names its own paths in `src/frame.rs`. `src/fit.rs` stands in for
+  `src/ui/fit.rs`, and the display scan reads `sim-sources.txt` (see
+  "Presentation only").
 
 ## Audio
 

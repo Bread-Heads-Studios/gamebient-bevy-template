@@ -31,7 +31,7 @@ required-features = ["look-check"]
 [features]
 # Marks a build that captures the window (footage, cover shots): the Linux
 # window stays the game's own size and the cabinet frame is off unless asked
-# for. src/display.rs and src/frame/mod.rs read only this feature, so a game
+# for. src/display.rs and src/frame.rs read only this feature, so a game
 # with another capture feature (`harness`, `showcase`) lists "capture" in it
 # instead of editing those files. Dev-only; never enabled in shipping builds.
 capture = []
@@ -52,7 +52,7 @@ demo = []
 # Editor build: answers the editor's tunables layer over the host protocol
 # and runs scenario checks in the browser (src/game/tunables/protocol.rs,
 # checks.rs). tools/build_editor.sh builds it. Never for shipping bundles.
-editor = []
+editor = ["gx-look/editor"]
 # The Look Pack validator CLI (src/bin/look_check.rs):
 # `cargo run --features look-check --bin look-check -- <folder>`. Dev-only;
 # never enabled in shipping builds.
@@ -114,22 +114,20 @@ rand_xoshiro = "0.7"
 # The Gamebient control canon + web glue (host protocol, touch overlay,
 # Gamepad API, legacy keyEvent bridge). Pin a tag; bump deliberately.
 gamebient-input = { git = "https://github.com/Bread-Heads-Studios/gamebient-input", tag = "v0.5.0" }
-# The house chip (chip, tracker, house SFX, WAV baking), shared by every game.
-# Pin a tag; bump deliberately.
-gx-audio = { git = "https://github.com/Bread-Heads-Studios/gamebient-kit", tag = "v0.1.0" }
+# The shared code every Gamebient game runs on: audio, screen shape and
+# cabinet frame, Look Packs, menus. One tag for all of them; bump deliberately.
+gx-audio = { git = "https://github.com/Bread-Heads-Studios/gamebient-kit", tag = "v0.2.0" }
+gx-display = { git = "https://github.com/Bread-Heads-Studios/gamebient-kit", tag = "v0.2.0" }
+gx-look = { git = "https://github.com/Bread-Heads-Studios/gamebient-kit", tag = "v0.2.0", features = ["pbr"] }
+gx-ui = { git = "https://github.com/Bread-Heads-Studios/gamebient-kit", tag = "v0.2.0" }
 # Both already in Cargo.lock through Bevy (no new download, no new bundle
 # code until used): the tunables host layer encodes its messages with them.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Look Pack content hash (src/look/validate.rs). Already in Cargo.lock
-# through Bevy's asset processor, so no new download.
-blake3 = "1"
 
-# build.rs runs src/look/embed.rs (#[path] include), which hashes
-# web-fetchable Look Packs with the crate's own src/look/hash.rs. Same
-# lockfile entry as above.
+# Embeds the built-in Look Packs (build.rs).
 [build-dependencies]
-blake3 = "1"
+gx-look-build = { git = "https://github.com/Bread-Heads-Studios/gamebient-kit", tag = "v0.2.0" }
 
 # Native-only Bevy features: linux window backends and gilrs gamepad support.
 # Excluded from the wasm build so they don't add dead code paths.
@@ -142,14 +140,9 @@ bevy = { version = "0.18", features = ["bevy_gilrs", "wayland", "x11"] }
 getrandom = { version = "0.3", features = ["wasm_js"] }
 # Reads `?mute=1` from the page URL (game::host::LocalMute). Already in the
 # lockfile through Bevy's web backend.
-# Response: the on-demand fetch of large built-in Look Packs (look::fetch).
 # Document, DomRect, Element: the level editor reads the `#game` canvas's
 # on-screen rectangle (game::content::edit::track_canvas_rect).
-web-sys = { version = "0.3", features = ["Document", "DomRect", "Element", "Location", "Navigator", "Response", "Storage", "Window"] }
-# The Look Pack fetch's async glue. Both already in Cargo.lock through
-# Bevy's web backend; pinned to those versions so they add nothing.
-js-sys = "=0.3.85"
-wasm-bindgen-futures = "=0.4.58"
+web-sys = { version = "0.3", features = ["Document", "DomRect", "Element", "Location", "Navigator", "Storage", "Window"] }
 # Pinned EXACTLY (`=`), not as a caret range: the wasm-bindgen CLI must equal
 # this library version, and every installer (tools/ensure-wasm-bindgen.sh,
 # deploy.yml, release.yml, the Dockerfile) derives the CLI version from
