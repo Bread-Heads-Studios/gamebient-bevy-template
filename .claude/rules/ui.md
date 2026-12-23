@@ -16,8 +16,8 @@ shape" in `docs/conventions.md`.
   `UiTransform` or alpha.
 - Author against a 720 short side. Never set `UiScale` and never write a
   resolution; sizes come from `src/display.rs`.
-- `fit.rs`, `card.rs`, `studio_logo.rs` and `first_play.rs` are copied into
-  games verbatim. Change them here only if every game should get the change.
+- The code behind `fit.rs`, `card.rs`, `studio_logo.rs`, `first_play.rs` and
+  `transition.rs` is gamebient-kit's `gx-ui`. Change it there, then bump the tag.
 - Menu screens read `first_play::MenuInput` and act through
   `confirm_into`; never `GameInput` behind `fade.is_idle()`. A prompt is
   written `PRESS ENTER ...` and tagged `ButtonPrompt`. Any other line that

@@ -23,6 +23,8 @@ jobs:
       # Repo variable GX_RUNNER names a self-hosted runner label; unset (or
       # deleted when that machine is down) falls back to GitHub-hosted.
       runner: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
+      # gamebient-kit's CI checks gx-look without bevy_pbr.
+      look_2d_check: false
 
   # Template repo only: not part of the reusable workflow, so games never get it.
   rollout:

@@ -17,7 +17,6 @@ concurrency:
   cancel-in-progress: true
 
 # Optional inputs (defaults suit most games; see docs/reusable-workflows.md):
-#   look_2d_check: false        a 3D game that uses bevy_pbr in src/look/
 #   cutter_test_modules: '...'  extra tools/test_*.py unittest modules
 # Nothing to set for the extreme-content tests or shellcheck's .claude/hooks:
 # the workflow skips both when the game has no content kit / no hooks folder.
@@ -28,3 +27,5 @@ jobs:
       # Repo variable GX_RUNNER names a self-hosted runner label; unset (or
       # deleted when that machine is down) falls back to GitHub-hosted.
       runner: ${{ vars.GX_RUNNER || 'ubuntu-latest' }}
+      # gamebient-kit's CI checks gx-look without bevy_pbr.
+      look_2d_check: false

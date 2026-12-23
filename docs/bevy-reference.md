@@ -166,9 +166,9 @@ Guide: `content/learn/migration-guides/0.17-to-0.18.md` in bevy-website.
 | ECS | `Tick`, `ComponentTicks` moved to `change_detection` | 21562, 21613 |
 | ECS | `Entities` alloc/reserve/flush APIs reworked (`spawn` / `despawn` unchanged) | 19350, 19433, 19451 |
 | State | `NextState::set` always runs `OnExit` / `OnEnter`, even for the current state; `set_if_neq` keeps the old behaviour | 19363, 21792 |
-| Camera | `Camera.target` → `RenderTarget` required component (in `src/`: `src/display.rs`) | 20917 |
+| Camera | `Camera.target` → `RenderTarget` required component (in gamebient-kit `gx-display`) | 20917 |
 | Light | `AmbientLight` resource → `GlobalAmbientLight`; `AmbientLight` is now a per-camera component | 21585 |
-| UI | `BorderRadius` is a `Node` field, not a component (in `src/`: `src/ui/card.rs`) | 21781 |
+| UI | `BorderRadius` is a `Node` field, not a component (in gamebient-kit `gx-ui`) | 21781 |
 | UI | `BorderRect` fields → `min_inset` / `max_inset` (`Vec2`) | 21581 |
 | UI | Only the text runs of a UI `Text` node are pickable | 22047 |
 | Text | `TextFont.line_height` → `LineHeight` component, required by `Text`, `Text2d`, `TextSpan` | 21180 |
@@ -195,18 +195,18 @@ Copy these rather than writing from memory:
 
 | Pattern | File |
 |---------|------|
-| `#[derive(Message)]`, `add_message`, `MessageWriter` / `MessageReader` | `src/game/mod.rs`, `src/frame/highlight.rs`, `src/ui/menu.rs` |
-| `Node { .. }`, `Text::new` + `TextFont` + `TextColor`, `UiTransform`, `border_radius` | `src/ui/card.rs`, `src/ui/menu.rs`, `src/ui/studio_logo.rs` |
-| `Camera2d`, `Msaa::Off`, `RenderLayers` | `src/frame/camera.rs` |
+| `#[derive(Message)]`, `add_message`, `MessageWriter` / `MessageReader` | `src/game/mod.rs`, `src/ui/menu.rs` |
+| `Node { .. }`, `Text::new` + `TextFont` + `TextColor`, `UiTransform`, `border_radius` | `src/ui/menu.rs`, `src/ui/how_to_play.rs` |
+| `Camera2d`, `Msaa::Off`, `RenderLayers` | kit: `gx-display`, `frame/camera.rs` |
 | `Camera3d`, `Mesh3d` + `MeshMaterial3d`, `DirectionalLight` | `src/game/mod.rs`, `src/game/player.rs` |
-| `RenderTarget`, `Viewport`, `CameraUpdateSystems`, `WindowResolution::new(u32, u32)` | `src/display.rs` |
-| `Text2d`, `Anchor::CENTER` | `src/frame/marquee.rs` |
+| `RenderTarget`, `Viewport`, `CameraUpdateSystems`, `WindowResolution::new(u32, u32)` | kit: `gx-display` |
+| `Text2d`, `Anchor::CENTER` | kit: `gx-display`, `frame/marquee.rs` |
 | `AudioPlayer` + `PlaybackSettings::DESPAWN`, `Volume::Linear`, `AudioSink` | `src/game/audio/mod.rs`, `src/game/host.rs` |
 | `FixedUpdate`, `Time::<Fixed>::from_duration` | `src/game/mod.rs`, `src/game/sim.rs` |
 | `uuid_handle!` | `src/ui/fonts.rs` |
 | `Screenshot::primary_window()` + `.observe(save_to_disk(path))` / `On<ScreenshotCaptured>` | `src/game/autopilot.rs`, `src/game/record/mod.rs` |
-| `q.single()` as `Result` (`let Ok(..) = .. else`) | `src/game/player.rs`, `src/display.rs` |
-| `OnEnter` / `OnExit`, `NextState::set` | `src/ui/mod.rs`, `src/ui/transition.rs` (state enum: `src/game/states.rs`) |
+| `q.single()` as `Result` (`let Ok(..) = .. else`) | `src/game/player.rs` |
+| `OnEnter` / `OnExit`, `NextState::set` | `src/ui/mod.rs` (state enum: `src/game/states.rs`) |
 
 ## How to check
 

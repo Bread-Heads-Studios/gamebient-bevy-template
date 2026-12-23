@@ -46,7 +46,7 @@ Lose a run and look at the game-over card. `cargo run --features look-check --bi
 
 ## Limits
 
-The limits are in `src/look/validate.rs`, module `limits`. They cover the file count, PNG size and dimensions, and string lengths. A pack of 64 KiB or less is built into the web bundle. A larger pack is fetched when a player asks for it with `?look=<id>`.
+The limits are in `validate.rs` in gamebient-kit `gx-look`, module `limits`. They cover the file count, PNG size and dimensions, and string lengths. A pack of 64 KiB or less is built into the web bundle. A larger pack is fetched when a player asks for it with `?look=<id>`.
 
 ## Before you pitch
 

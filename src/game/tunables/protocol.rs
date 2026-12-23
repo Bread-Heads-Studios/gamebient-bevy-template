@@ -25,7 +25,7 @@
 //! | host → game | `time.*`         | time travel (pause, step, seek, branch, speed): `src/game/time/` |
 //!
 //! (`look.set` / `look.clear` / `look.applied` are the hosted looks'
-//! commands, in every build: `src/look/hosted.rs`.)
+//! commands, in every build: `look::hosted`.)
 //!
 //! `content.set` files: `level.json` (applies at the next run start; send
 //! `run.restart`), `tunables.json` (through `PendingTunes`, all or nothing),

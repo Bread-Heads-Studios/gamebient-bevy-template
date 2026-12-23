@@ -911,7 +911,8 @@ if [ -n "$PKG" ]; then
   #
   #   * `selftest.rs` must export its `script` (the template's does; a port
   #     that replaced the body may have dropped the `pub`);
-  #   * `ui::transition::ScreenFade` must exist and have `boot()`.
+  #   * `ui::transition::ScreenFade` must exist and have `boot()` (gamebient-kit's
+  #     has).
   SHAPE_REL=tests/windowed_shape.rs
   SHAPE_DST="$GAME/$SHAPE_REL"
   SHAPE_EXPECTED="$(sed "s/gamebient_game::/${SNAKE}::/g" "$TEMPLATE/$SHAPE_REL")"
@@ -919,7 +920,7 @@ if [ -n "$PKG" ]; then
   if ! grep -qs 'pub fn script' "$GAME/src/game/replay/selftest.rs"; then
     SHAPE_OK=0
     SHAPE_WHY="src/game/replay/selftest.rs does not export 'pub fn script'"
-  elif ! grep -qs 'pub fn boot()' "$GAME/src/ui/transition.rs"; then
+  elif ! grep -qsE 'pub fn boot\(\)|gx_ui::transition_for!' "$GAME/src/ui/transition.rs"; then
     SHAPE_OK=0
     SHAPE_WHY="src/ui/transition.rs has no 'pub fn boot()' on ScreenFade"
   elif ! grep -qrs 'pub struct AssetsPlugin' "$GAME/src/assets"; then

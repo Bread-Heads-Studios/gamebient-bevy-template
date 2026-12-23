@@ -12,7 +12,7 @@
 //! `src/ui/fonts/README.md`.
 //!
 //! **The default font slot (`AssetId::default()`) is never touched.** The
-//! cabinet frame's marquee and caption (`src/frame/marquee.rs`) render in
+//! cabinet frame's marquee and caption (gamebient-kit `gx-display`) render in
 //! it. UI text opts into a face explicitly with [`display`], [`body`] or
 //! `Face::font`.
 //!
@@ -44,6 +44,7 @@ use bevy::prelude::*;
 
 pub use crate::look::refit::{Advances, Kern};
 pub use crate::ui::fit::Face;
+use crate::ui::fit::UI_WIDTH;
 
 /// `DISPLAY`'s advance per printable ASCII glyph, ems, `' '..='~'`
 /// (shaped, kerning included; `ui::font_metrics` holds it).
@@ -73,6 +74,7 @@ pub const DISPLAY: Face = Face {
     advances: &DISPLAY_ADVANCES,
     // No residual widening pairs (ui::font_metrics checks).
     kerns: &[],
+    view_w: UI_WIDTH,
 };
 
 /// `BODY`'s advance per printable ASCII glyph, ems, `' '..='~'`
@@ -103,6 +105,7 @@ pub const BODY: Face = Face {
     advances: &BODY_ADVANCES,
     // No residual widening pairs (ui::font_metrics checks).
     kerns: &[],
+    view_w: UI_WIDTH,
 };
 
 /// `STUDIO`'s advance per printable ASCII glyph, ems, `' '..='~'`
@@ -134,6 +137,7 @@ pub const STUDIO: Face = Face {
     advances: &STUDIO_ADVANCES,
     // No residual widening pairs (ui::font_metrics checks).
     kerns: &[],
+    view_w: UI_WIDTH,
 };
 
 /// `STUDIO_ITALIC`'s advance per printable ASCII glyph, ems, `' '..='~'`
@@ -165,6 +169,7 @@ pub const STUDIO_ITALIC: Face = Face {
     advances: &STUDIO_ITALIC_ADVANCES,
     // No residual widening pairs (ui::font_metrics checks).
     kerns: &[],
+    view_w: UI_WIDTH,
 };
 
 /// Every embedded face, in install order.

@@ -1,6 +1,6 @@
 //! The game's look in one place: palette, card styles and the themed words
-//! the shared screens use. `card.rs`, `fit.rs` and `studio_logo.rs` are
-//! copied verbatim into games; this file is where a game becomes itself.
+//! the shared screens use. The cards, fitting and studio logo come from
+//! gamebient-kit; this file is where a game becomes itself.
 //!
 //! TEMPLATE NOTE: replace the palette with the game's (match the box art
 //! and marquee), restyle `CARD` as the game's surface (paper, chalkboard,
@@ -207,6 +207,7 @@ pub const FONTS: &[&str] = &[
 ];
 
 pub const LOOK: Contract = Contract {
+    packs: &crate::look::PACKS,
     palette: PALETTE,
     strings: STRINGS,
     slots: SLOTS,

@@ -55,7 +55,8 @@ jobs:
 `game-ci.yml`: `runner` (label or JSON array, default `ubuntu-latest`),
 `timeout_minutes` (75), `cutter_test_modules` (`test_cut_clips`; Dive Rise and
 Tire Stack pass `test_cut_clips test_trailer`), `look_2d_check` (true; Voidrunner
-passes false), `asset_check_fail` (false: a string literal passed to an
+passes false, and so does any game on gamebient-kit v0.2.0 or later: the kit runs
+that check), `asset_check_fail` (false: a string literal passed to an
 asset `load` call in `src/` that names a file missing from `assets/` is a
 warning; true makes it fail), `extra_test_commands` (shell, default empty).
 
